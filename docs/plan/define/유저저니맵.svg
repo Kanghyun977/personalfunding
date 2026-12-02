@@ -8,7 +8,7 @@
 <text x="105.0" y="156.0" font-size="17" font-weight="bold" fill="#FFFFFF" text-anchor="middle">페르소나</text>
 <text x="200.0" y="131.0" font-size="17" font-weight="bold" fill="#1E2A5C" text-anchor="start">윤서진(가명) · 28세 여성 · 취업 준비생(교육 과정 수강), 경기도 수원에서 부모님과 함께 삶</text>
 <text x="200.0" y="155.0" font-size="15" font-weight="normal" fill="#2B3242" text-anchor="start">목표: 부탁하는 민망함 없이, 정말 갖고 싶은 것 하나를 친구들과 모아 받기 (해석)</text>
-<text x="200.0" y="177.0" font-size="15" font-weight="normal" fill="#2B3242" text-anchor="start">좌절 요소: 따로 받은 작은 선물은 원치 않거나 겹침(비타민, 핸드크림, 22개 중 2 ~ 3개 겹침) / "펀딩해 줄 수 있냐"는 말은 꺼내기 부담 / 받은 뒤 감사 인사를 여러 곳에 돌리고 같은 금액으로 갚아야 함</text>
+<text x="200.0" y="177.0" font-size="15" font-weight="normal" fill="#2B3242" text-anchor="start">좌절 요소: 따로 받은 작은 선물은 원치 않거나 겹침(비타민, 핸드크림, 22개 중 2 ~ 3개 겹침) / "펀딩해 줄 수 있냐"는 말은 꺼내기 부담 / 받은 뒤 감사 인사를 여러 곳에 돌려야 함</text>
 <rect x="30" y="213" width="150" height="46" fill="#1E2A5C"/>
 <text x="105.0" y="242.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">고객경험 단계</text>
 <path d="M190.0,213 h269.3 l14,23.0 l-14,23.0 h-269.3 l0,-23.0 z" fill="#2E74C6"/>
@@ -209,7 +209,7 @@
 <rect x="1608.7" y="955" width="277.3" height="142" rx="6" fill="#FFF2CC" stroke="#D9E0EC"/>
 <text x="1619.7" y="979.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 감사 인사를 단톡방과 일대일 대화</text>
 <text x="1619.7" y="999.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   로 여러 번 돌려야 함</text>
-<text x="1619.7" y="1019.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 받은 것과 같은 금액으로 갚아야 함</text>
+<text x="1619.7" y="1019.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 같은 금액 답례(불편인지는 미확인)</text>
 <text x="1619.7" y="1039.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 정말 갖고 싶던 것은 결국 내 돈으</text>
 <text x="1619.7" y="1059.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   로 삼(A 10만 원대, B 30만 원 가</text>
 <text x="1619.7" y="1079.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   방)</text>
