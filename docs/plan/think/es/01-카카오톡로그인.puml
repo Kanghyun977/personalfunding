@@ -1,0 +1,14 @@
+@startuml
+!theme mono
+title 01. 카카오톡 로그인 (① 펀딩 열기 · 주인공)
+
+actor "생일 주인공" as host
+participant "회원업무" as member
+participant "(E)카카오 로그인" as kakao
+
+host -> member : [커맨드] 카카오톡으로 로그인한다\n[데이터] 카카오 계정
+member -> kakao : 카카오 계정으로 인증\n[데이터] 카카오 계정
+kakao --> member : 인증 결과\n[데이터] 인증 결과
+member --> host : [이벤트] 주인공이 카카오톡으로 로그인했다\n[데이터] 회원 정보
+
+@enduml

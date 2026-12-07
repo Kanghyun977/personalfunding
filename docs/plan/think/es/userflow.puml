@@ -1,0 +1,39 @@
+@startuml
+!theme mono
+title 유저플로우 연결도 (보드 Step 5 기준, 검증 전 가설)
+
+rectangle "① 펀딩 열기 · 주인공" as open {
+  usecase "01. 카카오톡 로그인" as UF01
+  usecase "02. 원하는 선물·목표 금액 정하기" as UF02
+  usecase "03. 받을 곳 연결·펀딩 개설" as UF03
+}
+
+rectangle "② 알리기 · 주인공" as notify {
+  usecase "04. 펀딩 초대 알리기" as UF04
+}
+
+rectangle "③ 보태기 · 친구" as join {
+  usecase "05. 보태기·송금 완료 신고" as UF05
+}
+
+rectangle "④ 모으기 끝" as close {
+  usecase "06. 모으기 끝내기" as UF06
+}
+
+rectangle "⑤ 받기·마무리 · 주인공" as finish {
+  usecase "07. 종료 후 송금 신고 정정" as UF07
+  usecase "08. 다 받았다고 확인·계좌번호 삭제" as UF08
+  usecase "09. 구매 인증·감사 인사" as UF09
+}
+
+UF01 --> UF02
+UF02 --> UF03
+UF03 --> UF04
+UF04 --> UF05
+UF05 --> UF06 : 신고된 송금액 합계가 갱신되었다
+UF06 ..> UF05 : 목표 미달·마감 전이면 추가 참여
+UF06 --> UF08 : 펀딩이 종료되었다
+UF06 ..> UF07 : 실제 입금과 다른 신고가 있으면
+UF08 --> UF09 : 선물이 구매되었다 (서비스 밖)
+
+@enduml

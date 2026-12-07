@@ -1,0 +1,23 @@
+@startuml
+!theme mono
+title 08. 다 받았다고 확인·계좌번호 삭제 (⑤ 받기·마무리 · 주인공)
+
+actor "생일 주인공" as host
+participant "펀딩업무" as fund
+participant "수취정보업무" as payee
+
+note over host, fund : 이전 흐름(06): [이벤트] 펀딩이 종료되었다
+
+host -> fund : [커맨드] 모인 돈을 모두 받았다고 확인한다\n[데이터] 받은 금액 확인
+fund --> host : [이벤트] 모인 돈을 다 받았다는 확인이 되었다\n[데이터] 펀딩 결과
+
+opt 계좌번호를 썼으면
+  fund -> payee : [이벤트] 모인 돈을 다 받았다는 확인이 되었다\n[데이터] 펀딩 정보
+  payee --> host : [이벤트] 펀딩 종료 후 계좌번호가 삭제되었다\n[데이터] 삭제 결과
+  note right
+    [정책/규칙] 대체 수취 계좌번호를 썼다면
+    펀딩 종료 후 삭제한다.
+  end note
+end
+
+@enduml
