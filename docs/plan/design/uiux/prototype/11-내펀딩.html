@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>11 내 펀딩 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  .chips { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: var(--spacing-s); }
+  .rules p { font-size: var(--font-size-body2); }
+  .ended-head { display: flex; align-items: center; gap: 12px; }
+  .ended-head .img-ph, .ended-head img { width: 96px; height: 72px; min-height: 0; flex: none; font-size: 11px; padding: 4px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="내 펀딩" right="문의"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="sr-only" id="state-title">내 펀딩 상태</h2>
+      <div class="gift-row">
+        <div class="thumb" id="thumb"></div>
+        <p class="title3" id="gift-name"></p>
+      </div>
+      <div class="ended-head mt-m hidden" id="ended-head"></div>
+      <progress-pill class="mt-m" style="display:block;margin-top:16px" id="pill"></progress-pill>
+      <section class="mt-l" id="cheer" aria-labelledby="cheer-title">
+        <h3 class="sub" id="cheer-title" style="font-weight:600">축하한 친구</h3>
+        <ul class="chips" id="chips"></ul>
+        <p class="body2 mt-s hidden" id="empty-msg">아직 보탠 친구가 없어요. 단톡방에 알려 볼까요?</p>
+      </section>
+      <p class="body2 mt-l" id="deadline"></p>
+      <div class="rules mt-s" id="rules"></div>
+    </main>
+    <div class="bottom-bar">
+      <a class="btn-primary" id="main-btn" href="#"></a>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), f = s.funding;
+  if (!f || f.missing) { location.replace(P.p01); return; }
+  document.getElementById('gift-name').textContent = f.giftName;
+  document.getElementById('thumb').innerHTML = f.photo
+    ? B.imgTag(f.photo, '선물 사진', '주인공이 올린 선물 사진: ' + B.esc(f.giftName))
+    : B.imgTag('images/img-10-share-default.png', '선물 기본 그림', '');
+  document.getElementById('pill').render(f);
+
+  var reps = B.activeReports(f);
+  document.getElementById('chips').innerHTML = reps.map(function (r) {
+    return '<li class="name-chip"><span class="initial" aria-hidden="true">' + B.esc(r.nick.charAt(0)) + '</span>' + B.esc(r.nick) + '</li>';
+  }).join('');
+  var btn = document.getElementById('main-btn'), ended = B.isEnded(f), title = document.getElementById('state-title');
+
+  if (!ended) {
+    title.textContent = '진행 중인 내 펀딩';
+    if (!reps.length) document.getElementById('empty-msg').classList.remove('hidden');
+    var left = B.daysLeft(f.deadline);
+    document.getElementById('deadline').textContent = B.fmtNight(f.deadline) + '까지 · ' + (left > 0 ? left + '일 남음' : '오늘 마감');
+    document.getElementById('rules').innerHTML = '<p>' + B.TEXT.shortShort[f.shortRule] + '</p><p>' + B.TEXT.overShort[f.overRule] + '</p>';
+    btn.textContent = '초대 다시 보내기'; btn.href = P.p10;
+  } else {
+    var full = f.status === 'full';
+    title.textContent = full ? '다 모였어요' : '마감됐어요';
+    var eh = document.getElementById('ended-head');
+    eh.classList.remove('hidden');
+    eh.innerHTML = (full ? B.imgTag('images/img-20-full.png', '작은 축하 그림', '') : '') +
+      '<p class="title2">' + (full ? '다 모였어요' : '마감됐어요 ' + B.percent(f) + '%') + '</p>';
+    document.getElementById('rules').innerHTML = '<p>' + B.resultRule(f) + '</p>';
+    if (f.received || f.correctionExpired) {
+      document.getElementById('deadline').textContent = f.received ? '받기를 마무리했어요.' : '통장과 맞춰 보는 기간이 끝났어요.';
+      btn.textContent = '마무리 보기'; btn.href = P.p13;
+    } else {
+      document.getElementById('deadline').textContent = B.fmtDate(B.correctionUntil(f)) + '까지 통장과 맞춰 볼 수 있어요';
+      btn.textContent = '통장과 맞춰 보기'; btn.href = P.p12;
+    }
+  }
+});
+</script>
+</body>
+</html>

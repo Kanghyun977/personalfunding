@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>04 함께할 인원(한 사람 몫 보기) - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  .stepper .input { height: 56px; padding: 0 4px; }
+  .people-unit { font-size: var(--font-size-h2); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="함께할 인원" back="03-목표금액정하기.html" step="3"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="title1" id="q">몇 명과 함께할까요?</h2>
+      <div class="stepper" role="group" aria-labelledby="q">
+        <button type="button" class="round-btn" id="minus" aria-label="한 명 빼기">−</button>
+        <span><label for="people" class="sr-only">함께할 인원 (명)</label><input class="input" id="people" inputmode="numeric" maxlength="2" aria-describedby="people-err"></span>
+        <span class="people-unit" aria-hidden="true">명</span>
+        <button type="button" class="round-btn" id="plus" aria-label="한 명 더하기">+</button>
+      </div>
+      <p class="error-msg center" id="people-err" role="alert" style="justify-content:center"></p>
+      <div class="portion-card mt-l" aria-live="polite">
+        <p class="big-number" id="portion"></p>
+      </div>
+      <p class="sub mt-s center">이 금액은 나만 봐요.<br>친구 화면에는 나오지 않아요.</p>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="next">다음</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, review = B.qs('from') === 'review';
+  var input = document.getElementById('people'), err = document.getElementById('people-err'), next = document.getElementById('next');
+  var minus = document.getElementById('minus'), plus = document.getElementById('plus');
+  if (review) { next.textContent = '확인으로 돌아가기'; document.getElementById('hdr-back').href = B.PAGES.p09; }
+  var d = B.Store.get().draft;
+  var target = d.target || 300000;
+  input.value = d.people || 8;
+
+  function val() { return parseInt(input.value.replace(/[^0-9]/g, ''), 10) || 0; }
+  function render() {
+    var n = val(), ok = n >= 1 && n <= B.CONFIG.maxPeople;
+    err.textContent = ok ? '' : '1 ~ 50명 사이로 넣어 주세요';
+    input.setAttribute('aria-invalid', ok ? 'false' : 'true');
+    minus.disabled = n <= 1; plus.disabled = n >= B.CONFIG.maxPeople;
+    document.getElementById('portion').textContent = ok ? n + '명이면 1인 약 ' + B.manWon(B.portion(target, n)) : '-';
+    next.setAttribute('aria-disabled', ok ? 'false' : 'true');
+    if (ok) B.Store.update(function (s) { s.draft.people = n; });
+    return ok;
+  }
+  input.addEventListener('input', function () { input.value = input.value.replace(/[^0-9]/g, ''); render(); });
+  minus.addEventListener('click', function () { input.value = Math.max(1, val() - 1); render(); });
+  plus.addEventListener('click', function () { input.value = Math.min(B.CONFIG.maxPeople, val() + 1); render(); });
+  next.addEventListener('click', function () {
+    if (!render()) { input.focus(); return; }
+    location.href = review ? B.PAGES.p09 : B.PAGES.p05;
+  });
+  render();
+});
+</script>
+</body>
+</html>

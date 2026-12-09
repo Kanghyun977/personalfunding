@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>10 초대 알리기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  .preview-title { margin-top: var(--spacing-l); font-weight: 700; }
+  .share-card { margin-top: var(--spacing-s); }
+  .share-photo img, .share-photo .img-ph { width: 100%; aspect-ratio: 800 / 420; object-fit: cover; border-radius: 0; border: 0; min-height: 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="초대 알리기" close="11-내펀딩.html"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="title1">펀딩을 열었어요!<br>단톡방에 어떻게 알릴까요?</h2>
+      <fieldset class="choice-group" id="msg-group">
+        <legend class="sr-only">초대 문구 고르기</legend>
+      </fieldset>
+      <p class="preview-title" id="pv-title">미리 보기</p>
+      <article class="card share-card" aria-labelledby="pv-title">
+        <div class="share-photo" id="pv-photo"></div>
+        <div class="body">
+          <p class="title3" id="pv-name"></p>
+          <p class="body2 mt-xs" id="pv-msg"></p>
+          <p class="lock-line"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>못 보태도 괜찮아!<span class="sr-only">(이 문구는 빼지 않아요)</span></p>
+        </div>
+      </article>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="share-kakao">카카오톡으로 보내기</button>
+      <div class="btn-row" style="width:100%">
+        <button type="button" class="btn-secondary" id="share-sms">문자</button>
+        <button type="button" class="btn-secondary" id="copy-link">링크 복사</button>
+        <button type="button" class="btn-secondary" id="share-more">더 보기</button>
+      </div>
+      <a class="btn-text" href="11-내펀딩.html" id="go-mine">내 펀딩 보기</a>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, s = B.Store.get(), f = s.funding;
+  if (!f) { location.replace(B.PAGES.p01); return; }
+  var group = document.getElementById('msg-group');
+  B.TEXT.inviteMsgs.forEach(function (m, i) {
+    var l = document.createElement('label'); l.className = 'choice';
+    l.innerHTML = '<input type="radio" name="msg" value="' + i + '"' + (i === (f.inviteMsg || 0) ? ' checked' : '') + '><span>' + m + ' <span class="tag-draft">(시안)</span></span>';
+    group.appendChild(l);
+  });
+  document.getElementById('pv-name').textContent = f.giftName;
+  document.getElementById('pv-photo').innerHTML = f.photo
+    ? B.imgTag(f.photo, '선물 사진', '주인공이 올린 선물 사진: ' + B.esc(f.giftName))
+    : B.imgTag('images/img-10-share-default.png', '선물 상자와 하트 말풍선 기본 그림', '');
+  function renderMsg() {
+    var i = +document.querySelector('input[name="msg"]:checked').value;
+    document.getElementById('pv-msg').textContent = B.TEXT.inviteMsgs[i];
+    B.Store.update(function (st) { st.funding.inviteMsg = i; });
+  }
+  group.addEventListener('change', renderMsg); renderMsg();
+
+  var LINK = 'https://bday.example/i/' + 'a8Kq2xZ7';
+  function share(channel) {
+    var sh = B.sheet({
+      title: '친한 친구들에게만 보내 주세요',
+      html: '<p class="body2 mt-s">초대 링크를 받은 사람은 누구나 선물과 모인 정도를 볼 수 있어요.</p>' +
+        '<div class="mt-l" style="display:flex;flex-direction:column;gap:8px">' +
+        '<button type="button" class="btn-primary" id="share-go">알겠어요, 보내기</button>' +
+        '<button type="button" class="btn-secondary" data-close>취소</button></div>'
+    });
+    sh.el.querySelector('#share-go').addEventListener('click', function () {
+      sh.el.remove();
+      B.outside({
+        title: channel + ' 공유 창',
+        html: '<p>보낼 대화방을 고르는 화면이에요.</p><p class="sub mt-s">공유 카드에는 선물 이름 · 사진 · 고른 문구 · "못 보태도 괜찮아!"만 들어가요.</p>',
+        actions: [{ label: '서비스로 돌아가기', run: function () { document.getElementById('share-kakao').focus(); } }]
+      });
+    });
+  }
+  document.getElementById('share-kakao').addEventListener('click', function () { share('카카오톡'); });
+  document.getElementById('share-sms').addEventListener('click', function () { share('문자'); });
+  document.getElementById('share-more').addEventListener('click', function () { share('휴대폰 기본'); });
+  document.getElementById('copy-link').addEventListener('click', function () {
+    B.copyText(LINK);
+    B.toast('링크를 복사했어요. 친한 친구들에게만 보내 주세요');
+  });
+});
+</script>
+</body>
+</html>

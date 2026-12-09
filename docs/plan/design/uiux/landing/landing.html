@@ -1,0 +1,589 @@
+<!doctype html>
+<!-- 생일 선물 펀딩(가칭) 랜딩페이지 v2 (2026-12-09). 원본: 디자인 시스템 아티팩트 components/LandingPage. 그림은 images/ 폴더에 함께 둠 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>생일 선물 펀딩(가칭) — 친구들과 함께 채우는 생일 위시리스트</title>
+<meta name="description" content="갖고 싶은 선물 하나를 올리면 친구들이 형편대로 보태요. 금액은 친구끼리 보이지 않고, 돈은 주인공 통장으로 바로 가요.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  /* 값은 이 디자인 시스템 토큰을 따르고, 토큰이 없을 때만 괄호 안 값을 씀 */
+  .sn {
+    --c-primary: var(--primary, #FFC530);
+    --c-primary-press: var(--primary-press, #F0B520);
+    --c-amber: var(--secondary, #B45309);
+    --c-coral: var(--accent, #E8604C);
+    --c-ink: var(--text-primary, #2B2118);
+    --c-ink-2: var(--text-secondary, #5C5146);
+    --c-ink-3: var(--text-placeholder, #7A6E62);
+    --c-cream: var(--bg-light, #FFFAEB);
+    --c-card: var(--bg-card, #FFFFFF);
+    --c-soft: var(--bg-soft, #FFF1B8);
+    --c-beige: var(--bg-info, #F5EFE0);
+    --c-line: var(--line, #EFE6CF);
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --wrap: 1200px;
+    --tint-shadow: 0 24px 60px -20px rgba(43, 33, 24, .16);
+    --tint-shadow-sm: 0 10px 30px -12px rgba(43, 33, 24, .14);
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    color: var(--c-ink); background: var(--c-cream);
+    word-break: keep-all; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased; overflow-x: clip;
+  }
+  .sn *, .sn *::before, .sn *::after { box-sizing: border-box; }
+  .sn h1, .sn h2, .sn h3, .sn p, .sn ul, .sn ol, .sn figure { margin: 0; padding: 0; }
+  .sn ul, .sn ol { list-style: none; }
+  .sn img { display: block; max-width: 100%; height: auto; }
+  .sn a { color: inherit; text-decoration: none; }
+  .sn :focus-visible { outline: 2px solid var(--info, #1D4ED8); outline-offset: 3px; border-radius: 999px; }
+  .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 20px; }
+  .ico { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* 종이 결 (고정, 누름 통과) */
+  .grain { position: fixed; inset: 0; z-index: 60; pointer-events: none; opacity: .035;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
+  /* 글자 */
+  .eyebrow { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px;
+    background: var(--c-soft); color: var(--c-ink); font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+  .eyebrow .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c-amber); }
+  .h-display { font-size: clamp(34px, 6.2vw, 64px); line-height: 1.18; letter-spacing: -.035em; font-weight: 800; }
+  .h-sec { font-size: clamp(28px, 4.2vw, 46px); line-height: 1.25; letter-spacing: -.03em; font-weight: 800; }
+  .lead { font-size: clamp(16px, 1.6vw, 19px); line-height: 1.7; color: var(--c-ink-2); max-width: 34em; }
+  .mark { background: linear-gradient(transparent 62%, var(--c-primary) 62%, var(--c-primary) 92%, transparent 92%); padding: 0 .08em; }
+
+  /* 단추: 알약 + 원 안 화살표 */
+  .cta { display: inline-flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 6px 6px 28px; border-radius: 999px;
+    background: var(--c-primary); color: var(--c-ink); font-size: 17px; font-weight: 700;
+    box-shadow: 0 10px 24px -10px rgba(180, 83, 9, .45), inset 0 1px 0 rgba(255, 255, 255, .5);
+    transition: transform .5s var(--ease), background .5s var(--ease); }
+  .cta .arw { width: 44px; height: 44px; border-radius: 50%; background: rgba(43, 33, 24, .08); display: grid; place-items: center; transition: transform .5s var(--ease); }
+  .cta:hover { transform: scale(1.02); background: var(--c-primary-press); }
+  .cta:hover .arw { transform: translateX(4px); }
+  .cta:active { transform: scale(.98); }
+  .cta--sm { min-height: 44px; font-size: 15px; padding: 4px 4px 4px 18px; gap: 10px; white-space: nowrap; flex: none; }
+  .nav .brand { overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 359px) { .nav .brand > span:last-child { display: none; } }
+  .cta--sm .arw { width: 36px; height: 36px; }
+  .ghost { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 4px; font-size: 15px; font-weight: 600; color: var(--c-ink-2);
+    text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--c-line); transition: color .5s var(--ease), text-decoration-color .5s var(--ease); }
+  .ghost:hover { color: var(--c-ink); text-decoration-color: var(--c-amber); }
+
+  /* 겹 테두리 카드 */
+  .bezel { padding: 6px; border-radius: 32px; background: rgba(43, 33, 24, .04); box-shadow: inset 0 0 0 1px rgba(43, 33, 24, .06); }
+  .bezel > .core { border-radius: 26px; background: var(--c-card); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .9), var(--tint-shadow-sm); overflow: hidden; }
+
+  /* 1 떠 있는 유리 메뉴 */
+  .nav { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 40; width: min(calc(100% - 24px), 760px);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 20px; border-radius: 999px;
+    background: rgba(255, 250, 235, .72); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(43, 33, 24, .07), 0 8px 30px -12px rgba(43, 33, 24, .18); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 15px; white-space: nowrap; min-width: 0; }
+  .brand .logo { width: 26px; height: 26px; border-radius: 9px; background: var(--c-primary); position: relative; flex: none; }
+  .brand .logo::after { content: ""; position: absolute; right: -3px; top: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--c-coral); box-shadow: 0 0 0 2px var(--c-cream); }
+  .nav-links { display: none; gap: 4px; }
+  .nav-links a { padding: 10px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--c-ink-2); transition: background .5s var(--ease), color .5s var(--ease); }
+  .nav-links a:hover { background: rgba(43, 33, 24, .05); color: var(--c-ink); }
+
+  /* 2 첫 화면 */
+  .hero { padding: 120px 0 72px; position: relative; }
+  .hero::before { content: ""; position: absolute; inset: -10% -20% auto auto; width: 70vw; max-width: 820px; aspect-ratio: 1; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(255, 197, 48, .28), rgba(255, 197, 48, 0)); pointer-events: none; }
+  .hero::after { content: ""; position: absolute; left: -12%; bottom: -10%; width: 50vw; max-width: 560px; aspect-ratio: 1; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(232, 96, 76, .10), rgba(232, 96, 76, 0)); pointer-events: none; }
+  .hero .wrap { position: relative; z-index: 1; display: grid; gap: 48px; }
+  .hero-copy { display: flex; flex-direction: column; gap: 24px; align-items: flex-start; }
+  .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 8px; }
+  .hero-note { font-size: 14px; color: var(--c-ink-2); display: flex; align-items: center; gap: 8px; }
+  .hero-note .ico { color: var(--c-amber); }
+  .hero-art { position: relative; }
+  .hero-art .core { background: var(--c-soft); padding: 28px 20px 0; }
+  .hero-art img { width: 100%; aspect-ratio: 670 / 500; object-fit: contain; }
+  .float-chip { position: absolute; display: flex; align-items: center; gap: 10px; padding: 10px 16px 10px 10px; border-radius: 999px;
+    background: rgba(255, 255, 255, .9); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: inset 0 0 0 1px rgba(43, 33, 24, .06), var(--tint-shadow-sm); font-size: 14px; font-weight: 700; white-space: nowrap; }
+  .float-chip .ck { width: 30px; height: 30px; border-radius: 50%; background: var(--c-amber); color: #fff; display: grid; place-items: center; }
+  .float-chip small { display: block; font-size: 12px; font-weight: 500; color: var(--c-ink-2); }
+  .chip-a { left: -8px; top: 22%; animation: float 6s ease-in-out infinite; }
+  .chip-b { right: -6px; bottom: 14%; animation: float 7s ease-in-out -2s infinite; }
+  .chip-b .ck { background: var(--c-primary); color: var(--c-ink); }
+  @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+
+  /* 3 약속 띠 */
+  .facts { padding: 8px 0 24px; }
+  .facts ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; border-radius: 24px; overflow: hidden; background: var(--c-line); box-shadow: inset 0 0 0 1px var(--c-line); }
+  .facts li { background: var(--c-cream); padding: 22px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .facts .ico { width: 26px; height: 26px; color: var(--c-amber); }
+  .facts b { font-size: 16px; line-height: 1.45; }
+  .facts span { font-size: 13px; color: var(--c-ink-2); line-height: 1.5; }
+
+  /* 4 이런 고민: 왼쪽 큰 제목 고정, 오른쪽 목록 */
+  .pains { padding: 96px 0; }
+  .pains .wrap { display: grid; gap: 40px; }
+  .pains-head { display: flex; flex-direction: column; gap: 20px; align-items: flex-start; }
+  .pain-list { display: flex; flex-direction: column; }
+  .pain { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 16px; padding: 28px 0; border-top: 1px solid var(--c-line); }
+  .pain:last-child { border-bottom: 1px solid var(--c-line); }
+  .pain .no { font-size: 14px; font-weight: 700; color: var(--c-amber); padding-top: 6px; letter-spacing: .04em; }
+  .pain q { font-size: clamp(20px, 2.4vw, 26px); font-weight: 700; line-height: 1.45; letter-spacing: -.02em; quotes: "“" "”"; }
+  .pain p { grid-column: 2; margin-top: 8px; font-size: 16px; line-height: 1.65; color: var(--c-ink-2); }
+
+  /* 5 쓰는 법: 지그재그 */
+  .how { padding: 96px 0; background: var(--c-card); border-radius: 40px 40px 0 0; }
+  .how-head { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; margin-bottom: 56px; }
+  .zig { display: grid; gap: 28px; align-items: center; padding: 28px 0; }
+  .zig + .zig { margin-top: 32px; }
+  .zig-text { display: flex; flex-direction: column; gap: 14px; }
+  .step-no { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: var(--c-ink-2); }
+  .step-no i { font-style: normal; width: 36px; height: 36px; border-radius: 50%; background: var(--c-primary); color: var(--c-ink); display: grid; place-items: center; font-size: 15px; font-weight: 800; }
+  .zig h3 { font-size: clamp(22px, 2.6vw, 30px); line-height: 1.35; letter-spacing: -.025em; font-weight: 800; }
+  .zig-text p { font-size: 16px; line-height: 1.7; color: var(--c-ink-2); max-width: 30em; }
+  .zig-art .core { background: var(--c-cream); padding: 28px; display: grid; place-items: center; min-height: 300px; }
+
+  /* 미니 화면 부품 */
+  .mini { width: 100%; max-width: 300px; display: flex; flex-direction: column; gap: 12px; }
+  .mini-card { background: var(--c-card); border-radius: 20px; padding: 12px; box-shadow: var(--tint-shadow-sm); }
+  .mini-card img { border-radius: 12px; aspect-ratio: 1; object-fit: cover; width: 100%; }
+  .mini-card .nm { margin-top: 10px; font-weight: 700; font-size: 16px; }
+  .mini-card .sb { font-size: 13px; color: var(--c-ink-2); }
+  .mini-field { background: var(--c-card); border-radius: 12px; height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 15px; box-shadow: inset 0 0 0 1px var(--c-ink-3); }
+  .mini-field span { color: var(--c-ink-2); font-size: 13px; }
+  .portion { background: var(--c-soft); border-radius: 16px; padding: 14px; text-align: center; font-size: 13px; color: var(--c-ink-2); }
+  .portion b { display: block; font-size: 26px; font-weight: 800; color: var(--c-ink); letter-spacing: -.02em; }
+  .bubble { align-self: flex-start; max-width: 260px; background: var(--c-card); border-radius: 4px 20px 20px 20px; padding: 8px; box-shadow: var(--tint-shadow-sm); }
+  .bubble img { border-radius: 14px; aspect-ratio: 800 / 420; object-fit: cover; width: 100%; }
+  .bubble p { padding: 10px 6px 4px; font-size: 14px; font-weight: 700; }
+  .bubble small { display: block; padding: 0 6px 6px; font-size: 12px; color: var(--c-ink-2); }
+  .bubble-me { align-self: flex-end; background: var(--c-primary); border-radius: 20px 4px 20px 20px; padding: 10px 14px; font-size: 14px; font-weight: 600; max-width: 240px; }
+  .pill-bar { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px 6px 8px; background: var(--c-soft); border-radius: 999px; font-size: 14px; font-weight: 700; }
+  .pill-bar .ck { width: 26px; height: 26px; border-radius: 50%; background: var(--c-amber); color: #fff; display: grid; place-items: center; flex: none; }
+  .bar { height: 10px; border-radius: 999px; background: var(--c-line); overflow: hidden; }
+  .bar > span { display: block; height: 100%; width: 100%; background: var(--c-amber); border-radius: 999px; transform-origin: left; transform: scaleX(.4); transition: transform 1.2s var(--ease); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { height: 42px; padding: 0 14px; border-radius: 999px; background: var(--c-card); box-shadow: inset 0 0 0 1px var(--c-ink-3); font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+  .chip.on { background: var(--c-primary); box-shadow: none; }
+  .chip .tag { height: 22px; padding: 0 7px; border-radius: 999px; background: var(--c-card); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; }
+
+  /* 6 기능: 벤토 */
+  .bento-sec { padding: 112px 0 96px; }
+  .bento-head { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; margin-bottom: 48px; }
+  .bento { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .tile .core { height: 100%; padding: 28px; display: flex; flex-direction: column; gap: 12px; }
+  .tile h3 { font-size: 21px; line-height: 1.4; letter-spacing: -.02em; font-weight: 800; }
+  .tile p { font-size: 15px; line-height: 1.65; color: var(--c-ink-2); }
+  .tile .ic { width: 48px; height: 48px; border-radius: 16px; background: var(--c-soft); display: grid; place-items: center; color: var(--c-amber); margin-bottom: 4px; }
+  .tile .ic .ico { width: 24px; height: 24px; }
+  .tile-big .core { background: var(--c-soft); }
+  .tile-big .split { display: grid; gap: 24px; align-items: end; margin-top: auto; }
+  .hide-list { display: flex; flex-direction: column; gap: 8px; }
+  .hide-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--c-card); border-radius: 14px; padding: 12px 16px; font-size: 14px; }
+  .hide-list li b { font-weight: 700; }
+  .hide-list .no { color: var(--c-ink-2); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .hide-list .yes { color: var(--success, #15803D); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+  .rule-rows { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+  .rule-rows div { border-radius: 14px; background: var(--c-cream); padding: 12px 14px; font-size: 14px; line-height: 1.5; }
+  .rule-rows b { display: block; font-size: 12px; color: var(--c-amber); font-weight: 700; margin-bottom: 2px; }
+  .tile-img .core { padding: 0; }
+  .tile-img img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--c-cream); }
+  .tile-img .txt { padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 8px; }
+
+  /* 7 전과 후 비교 */
+  .compare { padding: 96px 0; background: var(--c-beige); }
+  .compare-head { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; margin-bottom: 40px; }
+  .vs { display: grid; gap: 16px; }
+  .vs-col { border-radius: 28px; padding: 28px; display: flex; flex-direction: column; gap: 18px; }
+  .vs-before { background: transparent; box-shadow: inset 0 0 0 1px rgba(43, 33, 24, .12); }
+  .vs-after { background: var(--c-card); box-shadow: var(--tint-shadow); }
+  .vs-col h3 { font-size: 15px; font-weight: 700; color: var(--c-ink-2); display: flex; align-items: center; gap: 8px; }
+  .vs-after h3 { color: var(--c-ink); }
+  .vs-after h3 .badge { background: var(--c-primary); padding: 2px 10px; border-radius: 999px; font-size: 13px; }
+  .vs-col ul { display: flex; flex-direction: column; gap: 14px; }
+  .vs-col li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; font-size: 16px; line-height: 1.55; }
+  .vs-col li .ico { width: 22px; height: 22px; margin-top: 1px; }
+  .vs-before li { color: var(--c-ink-2); }
+  .vs-before li .ico { color: var(--c-ink-3); }
+  .vs-after li .ico { color: var(--c-amber); }
+  .vs-col li small { display: block; font-size: 13px; color: var(--c-ink-2); margin-top: 2px; }
+
+  /* 8 마무리 큰 권유 */
+  .final { padding: 24px 0 96px; background: var(--c-beige); }
+  .final-box { position: relative; overflow: hidden; border-radius: 40px; background: var(--c-ink); color: var(--c-cream); padding: 56px 24px; display: grid; gap: 32px; align-items: center; }
+  .final-box::before { content: ""; position: absolute; right: -120px; top: -160px; width: 480px; height: 480px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 197, 48, .22), rgba(255, 197, 48, 0)); }
+  .final-box > * { position: relative; }
+  .final-box .eyebrow { background: rgba(255, 197, 48, .16); color: var(--c-primary); }
+  .final-box .eyebrow .dot { background: var(--c-primary); }
+  .final-box .h-sec { color: var(--c-cream); margin-top: 18px; }
+  .final-box .lead { color: rgba(255, 250, 235, .78); margin-top: 16px; }
+  .final-box .cta { margin-top: 32px; }
+  .final-trust { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: rgba(255, 250, 235, .78); }
+  .final-trust span { display: inline-flex; align-items: center; gap: 6px; }
+  .final-trust .ico { color: var(--c-primary); }
+  .final-art { border-radius: 28px; background: rgba(255, 250, 235, .06); box-shadow: inset 0 0 0 1px rgba(255, 250, 235, .08); padding: 6px; }
+  .final-art img { border-radius: 22px; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--c-cream); }
+
+  /* 9 바닥글 */
+  .foot { padding: 40px 0 120px; background: var(--c-beige); font-size: 13px; color: var(--c-ink-3); line-height: 1.6; }
+  .foot .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .foot .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; }
+  .foot nav { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .foot nav a { min-height: 44px; display: inline-flex; align-items: center; color: var(--c-ink-2); }
+
+  /* 휴대폰 아래 고정 권유 */
+  .sticky-cta { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 8px 8px 20px; border-radius: 999px; background: rgba(43, 33, 24, .92); color: var(--c-cream);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 12px 30px -10px rgba(43, 33, 24, .5);
+    font-size: 14px; font-weight: 600; transform: translateY(140%); opacity: 0; transition: transform .6s var(--ease), opacity .6s var(--ease); }
+  .sticky-cta.show { transform: none; opacity: 1; }
+  .sticky-cta .cta { min-height: 44px; font-size: 15px; padding: 4px 4px 4px 18px; gap: 10px; }
+  .sticky-cta .cta .arw { width: 36px; height: 36px; }
+
+  /* 나타나기 (스크립트가 돌 때만 숨김 → 실패해도 내용은 보임) */
+  .js .reveal { opacity: 0; transform: translateY(2rem); }
+  .js .reveal.in { animation: fadeInUp .9s var(--ease) both; animation-delay: calc(var(--i, 0) * 90ms); }
+  .js .reveal.done { opacity: 1; transform: none; animation: none; }
+  @keyframes fadeInUp { from { opacity: 0; transform: translateY(2rem); } to { opacity: 1; transform: none; } }
+
+  @media (min-width: 640px) {
+    .facts ul { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .wrap { padding: 0 32px; }
+  }
+  @media (min-width: 768px) {
+    .nav-links { display: flex; }
+    .hero { padding: 152px 0 96px; }
+    .pains, .how, .compare { padding: 128px 0; }
+    .bento-sec { padding: 144px 0 128px; }
+    .zig { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; }
+    .zig.rev .zig-text { order: 2; }
+    .bento { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .tile-big { grid-column: span 4; grid-row: span 2; }
+    .tile-a { grid-column: span 2; }
+    .tile-b { grid-column: span 2; }
+    .tile-c { grid-column: span 3; }
+    .tile-d { grid-column: span 3; }
+    .tile-big .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .vs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+    .final-box { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); padding: 80px 64px; }
+    .sticky-cta { display: none; }
+  }
+  @media (min-width: 1024px) {
+    .hero .wrap { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 64px; }
+    .pains .wrap { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 80px; align-items: start; }
+    .pains-head { position: sticky; top: 112px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sn *, .sn *::before, .sn *::after { animation: none !important; transition: none !important; }
+    .js .reveal { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body style="margin:0">
+<div class="sn" id="top">
+  <!-- 선 아이콘 묶음 (선 1.5px, 둥근 끝) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.2 12.3l2.5 2.5 5.1-5.3"/></symbol>
+    <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 016.5 5h10A2.5 2.5 0 0119 7.5V8h.5A1.5 1.5 0 0121 9.5v8a2.5 2.5 0 01-2.5 2.5h-12A2.5 2.5 0 014 17.5z"/><path d="M16 14h2"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0112 6c4.5 0 7.8 3.2 9 6-.5 1.1-1.2 2.2-2.2 3.2M6.6 6.7C4.9 7.8 3.7 9.4 3 12c1.2 2.8 4.5 6 9 6 1.6 0 3-.4 4.3-1"/><path d="M9.9 10a3 3 0 004.1 4.1"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.3-7.5-9.6A4.1 4.1 0 0112 8a4.1 4.1 0 017.5 2.4C19.5 15.7 12 20 12 20z"/></symbol>
+    <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 4v16M7 20h10M5 8h14M5 8l-2.5 6a2.5 2.5 0 005 0zM19 8l-2.5 6a2.5 2.5 0 005 0z"/></symbol>
+    <symbol id="i-coins" viewBox="0 0 24 24"><ellipse cx="9" cy="7" rx="5" ry="2.5"/><path d="M4 7v4c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5V7"/><path d="M10 15.8c.9.4 2 .7 3 .7 2.8 0 5-1.1 5-2.5v-4c0-1.2-1.6-2.2-3.8-2.4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="3"/><path d="M8 15.5h8M8 18h5"/><path d="M12 7.5l.9 1.8 2 .3-1.4 1.4.3 2-1.8-.9-1.8.9.3-2-1.4-1.4 2-.3z"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="11" rx="2"/><path d="M3 9h18M12 9v11M12 9c-1-3-5-4-5-1.5S11 9 12 9zM12 9c1-3 5-4 5-1.5S13 9 12 9z"/></symbol>
+  </svg>
+  <div class="grain" aria-hidden="true"></div>
+
+  <!-- 1 메뉴 -->
+  <header class="nav" aria-label="머리글">
+    <a class="brand" href="#top"><span class="logo" aria-hidden="true"></span>생일 선물 펀딩<span style="color:var(--c-ink-2);font-weight:600">(가칭)</span></a>
+    <nav class="nav-links" aria-label="페이지 안 이동">
+      <a href="#how">쓰는 법</a>
+      <a href="#features">특징</a>
+      <a href="#compare">달라지는 점</a>
+    </nav>
+    <a class="cta cta--sm" href="#start">시작하기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+  </header>
+
+  <main>
+    <!-- 2 첫 화면 -->
+    <section class="hero" aria-labelledby="hero-title" id="start">
+      <div class="wrap">
+        <div class="hero-copy">
+          <span class="eyebrow reveal"><span class="dot" aria-hidden="true"></span>이번 생일엔, 진짜 갖고 싶던 걸로</span>
+          <h1 class="h-display reveal" style="--i:1" id="hero-title">친구들과 함께 채우는<br><span class="mark">생일 위시리스트</span></h1>
+          <p class="lead reveal" style="--i:2">갖고 싶은 선물 하나를 올리고 단톡방에 링크를 보내요. 친구들은 형편대로 보태고, 모인 정도는 <span style="white-space:nowrap">%로만</span> 보여요.</p>
+          <div class="hero-actions reveal" style="--i:3">
+            <a class="cta" href="#start">카카오로 시작하기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+            <a class="ghost" href="#how">어떻게 쓰는지 보기</a>
+          </div>
+          <p class="hero-note reveal" style="--i:4"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>친구가 보낸 링크로 왔다면 로그인 없이 볼 수 있어요</p>
+        </div>
+        <div class="hero-art reveal" style="--i:2">
+          <div class="bezel"><div class="core">
+            <img src="images/img-01-hero-gift.webp" alt="" width="670" height="500" decoding="async" fetchpriority="high">
+          </div></div>
+          <div class="float-chip chip-a" aria-hidden="true"><span class="ck"><svg class="ico" style="width:16px;height:16px"><use href="#i-check"/></svg></span><span>40% 모였어요<small>3명이 축하했어요</small></span></div>
+          <div class="float-chip chip-b" aria-hidden="true"><span class="ck"><svg class="ico" style="width:16px;height:16px"><use href="#i-heart"/></svg></span><span>서윤 님이 보탰어요<small>방금</small></span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 약속 띠 -->
+    <section class="facts" aria-label="서비스 약속">
+      <div class="wrap">
+        <ul>
+          <li class="reveal"><svg class="ico" aria-hidden="true"><use href="#i-wallet"/></svg><b>돈은 주인공 통장으로 바로</b><span>저희가 돈을 맡아 두지 않아요</span></li>
+          <li class="reveal" style="--i:1"><svg class="ico" aria-hidden="true"><use href="#i-eye-off"/></svg><b>누가 얼마 냈는지 비공개</b><span>친구끼리 금액이 보이지 않아요</span></li>
+          <li class="reveal" style="--i:2"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg><b>링크 하나로 끝</b><span>친구는 앱 설치 없이 열어요</span></li>
+          <li class="reveal" style="--i:3"><svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg><b>못 보태도 괜찮아요</b><span>보태기는 마음이 갈 때만</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 4 이런 고민 -->
+    <section class="pains" aria-labelledby="pain-title">
+      <div class="wrap">
+        <div class="pains-head">
+          <span class="eyebrow reveal"><span class="dot" aria-hidden="true"></span>생일마다 드는 생각</span>
+          <h2 class="h-sec reveal" style="--i:1" id="pain-title">고마운 선물인데,<br>왜 매번 아쉬울까요?</h2>
+          <p class="lead reveal" style="--i:2">친구끼리 비슷한 금액을 주고받는 생일. 마음은 충분한데 선물은 자꾸 엇갈려요.</p>
+        </div>
+        <ol class="pain-list">
+          <li class="pain reveal"><span class="no">01</span><q>정말 갖고 싶은 건 한 사람이 사 주기엔 너무 비싸요</q><p>주고받는 금액은 정해져 있는데, 원하는 선물은 그보다 몇 배 커요.</p></li>
+          <li class="pain reveal" style="--i:1"><span class="no">02</span><q>고마운데… 이미 있는 거라 서랍에 넣어 뒀어요</q><p>취향에 안 맞거나 겹치는 선물이 쌓여요. 고르는 친구도 매번 고민이에요.</p></li>
+          <li class="pain reveal" style="--i:2"><span class="no">03</span><q>‘이거 사 줘’라고 먼저 말하기는 좀 민망해요</q><p>갖고 싶은 게 분명해도, 직접 부탁하는 건 부담스러워요.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 5 쓰는 법 -->
+    <section class="how" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="how-head">
+          <span class="eyebrow reveal"><span class="dot" aria-hidden="true"></span>쓰는 법은 세 단계</span>
+          <h2 class="h-sec reveal" style="--i:1" id="how-title">올리고, 알리고,<br>함께 채워요</h2>
+        </div>
+
+        <div class="zig">
+          <div class="zig-text reveal">
+            <span class="step-no"><i>1</i>생일 주인공</span>
+            <h3>갖고 싶은 선물을 올려요</h3>
+            <p>사진과 선물 이름, 생일 날짜를 넣어요. 함께할 친구 수를 정하면 한 사람 몫이 얼마쯤인지 바로 보여요.</p>
+          </div>
+          <div class="zig-art reveal" style="--i:1"><div class="bezel"><div class="core">
+            <div class="mini" aria-hidden="true">
+              <div class="mini-card">
+                <img src="images/img-sample-earphone.webp" alt="" width="600" height="600" loading="lazy" decoding="async">
+                <p class="nm">무선 이어폰</p>
+                <p class="sb">12월 20일 밤 12시까지</p>
+              </div>
+              <div class="mini-field">함께할 친구<span>6명</span></div>
+              <div class="portion">한 사람 몫<b>약 3만 원</b></div>
+            </div>
+          </div></div></div>
+        </div>
+
+        <div class="zig rev">
+          <div class="zig-text reveal">
+            <span class="step-no"><i>2</i>생일 주인공</span>
+            <h3>단톡방에 링크를 보내요</h3>
+            <p>카카오톡으로 보내기 한 번이면 끝이에요. 친구들은 앱을 깔지 않고 선물 카드를 바로 열어 봐요.</p>
+          </div>
+          <div class="zig-art reveal" style="--i:1"><div class="bezel"><div class="core">
+            <div class="mini" aria-hidden="true">
+              <div class="bubble">
+                <img src="images/img-10-share-default.webp" alt="" width="800" height="420" loading="lazy" decoding="async">
+                <p>민지 님의 생일 선물</p>
+                <small>갖고 싶은 선물을 함께 채워 주세요</small>
+              </div>
+              <div class="bubble-me">와 이거 갖고 싶다고 했던 거! 나도 보탤게</div>
+            </div>
+          </div></div></div>
+        </div>
+
+        <div class="zig">
+          <div class="zig-text reveal">
+            <span class="step-no"><i>3</i>친구들</span>
+            <h3>형편대로 보태요</h3>
+            <p>추천 금액을 누르거나 직접 써요. 쓰던 송금 앱으로 주인공에게 바로 보내고 ‘보냈어요’만 알려 주면 돼요.</p>
+          </div>
+          <div class="zig-art reveal" style="--i:1"><div class="bezel"><div class="core">
+            <div class="mini" aria-hidden="true">
+              <div class="pill-bar"><span class="ck"><svg class="ico" style="width:14px;height:14px"><use href="#i-check"/></svg></span>40% 모였어요 · 3명이 축하했어요</div>
+              <div class="bar"><span data-bar></span></div>
+              <div class="chips">
+                <span class="chip">1만 원</span>
+                <span class="chip on"><svg class="ico" style="width:14px;height:14px"><use href="#i-check"/></svg>3만 원<span class="tag">추천</span></span>
+                <span class="chip">5만 원</span>
+              </div>
+              <div class="mini-field" style="box-shadow:none;background:var(--c-primary);justify-content:center;font-weight:700;border-radius:999px">보태기</div>
+            </div>
+          </div></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6 특징 -->
+    <section class="bento-sec" id="features" aria-labelledby="ft-title" style="background:var(--c-card)">
+      <div class="wrap">
+        <div class="bento-head">
+          <span class="eyebrow reveal"><span class="dot" aria-hidden="true"></span>돈 이야기, 어색하지 않게</span>
+          <h2 class="h-sec reveal" style="--i:1" id="ft-title">주인공도 친구도<br>편하도록 만들었어요</h2>
+        </div>
+        <div class="bento">
+          <article class="tile tile-big bezel reveal"><div class="core">
+            <div class="ic"><svg class="ico" aria-hidden="true"><use href="#i-eye-off"/></svg></div>
+            <h3>친구 화면에는 %만 보여요</h3>
+            <p>선물 가격과 목표 금액, 누가 얼마를 냈는지는 친구에게 보이지 않아요. 비교도, 눈치도 없이 마음만 보태요.</p>
+            <div class="split">
+              <ul class="hide-list">
+                <li><b>선물 가격</b><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-x-circle"/></svg>안 보여요</span></li>
+                <li><b>목표 금액</b><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-x-circle"/></svg>안 보여요</span></li>
+                <li><b>친구별 금액</b><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-x-circle"/></svg>안 보여요</span></li>
+                <li><b>모인 정도</b><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check-circle"/></svg>40%</span></li>
+              </ul>
+              <div class="mini" aria-hidden="true" style="max-width:none">
+                <div class="pill-bar" style="background:var(--c-card)"><span class="ck"><svg class="ico" style="width:14px;height:14px"><use href="#i-check"/></svg></span>40% 모였어요</div>
+                <div class="bar" style="background:var(--c-card)"><span data-bar></span></div>
+              </div>
+            </div>
+          </div></article>
+
+          <article class="tile tile-a bezel reveal" style="--i:1"><div class="core">
+            <div class="ic"><svg class="ico" aria-hidden="true"><use href="#i-wallet"/></svg></div>
+            <h3>돈은 주인공 통장으로</h3>
+            <p>저희가 중간에서 돈을 맡지 않아요. 친구는 쓰던 송금 앱으로 직접 보내요.</p>
+          </div></article>
+
+          <article class="tile tile-b bezel reveal" style="--i:2"><div class="core">
+            <div class="ic"><svg class="ico" aria-hidden="true"><use href="#i-coins"/></svg></div>
+            <h3>한 사람 몫을 알려 줘요</h3>
+            <p>함께할 인원을 정하면 추천 금액이 나와요. 더 보태든 덜 보태든 자유예요.</p>
+          </div></article>
+
+          <article class="tile tile-c bezel reveal" style="--i:1"><div class="core">
+            <div class="ic"><svg class="ico" aria-hidden="true"><use href="#i-scale"/></svg></div>
+            <h3>모자라도, 남아도 미리 정해 둬요</h3>
+            <p>열기 전에 주인공이 기준을 정해요. 친구는 링크에서 그 기준을 먼저 보고 보태요.</p>
+            <div class="rule-rows">
+              <div><b>모자라면</b>주인공이 채워서 원래 선물을 사요</div>
+              <div><b>남으면</b>선물에 같이 써요</div>
+            </div>
+          </div></article>
+
+          <article class="tile tile-d tile-img bezel reveal" style="--i:2"><div class="core">
+            <img src="images/img-13-closing.webp" alt="" width="480" height="360" loading="lazy" decoding="async">
+            <div class="txt">
+              <h3>고마운 마음은 카드로 돌려줘요</h3>
+              <p>선물을 받은 뒤 마무리 카드를 만들어 단톡방에 고마움을 전해요.</p>
+            </div>
+          </div></article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7 달라지는 점 -->
+    <section class="compare" id="compare" aria-labelledby="cp-title">
+      <div class="wrap">
+        <div class="compare-head">
+          <span class="eyebrow reveal" style="background:var(--c-card)"><span class="dot" aria-hidden="true"></span>지난 생일과 이번 생일</span>
+          <h2 class="h-sec reveal" style="--i:1" id="cp-title">같은 마음,<br>다른 생일 선물</h2>
+        </div>
+        <div class="vs">
+          <div class="vs-col vs-before reveal">
+            <h3>지금까지의 생일</h3>
+            <ul>
+              <li><svg class="ico" aria-hidden="true"><use href="#i-x-circle"/></svg><span>친구마다 따로 고른 작은 선물 여러 개<small>겹치거나 취향에 안 맞는 경우가 생겨요</small></span></li>
+              <li><svg class="ico" aria-hidden="true"><use href="#i-x-circle"/></svg><span>갖고 싶은 건 결국 내 돈으로<small>한 사람이 사 주기엔 너무 비싸요</small></span></li>
+              <li><svg class="ico" aria-hidden="true"><use href="#i-x-circle"/></svg><span>“뭐 갖고 싶어?” 물어보기도, 답하기도 어색<small>주는 친구도 고르는 데 시간을 써요</small></span></li>
+            </ul>
+          </div>
+          <div class="vs-col vs-after reveal" style="--i:1">
+            <h3><span class="badge">이번 생일</span>함께 채우는 선물 하나</h3>
+            <ul>
+              <li><svg class="ico" aria-hidden="true"><use href="#i-check-circle"/></svg><span>정말 갖고 싶던 선물 하나를 받아요<small>여러 사람 마음이 한곳에 모여요</small></span></li>
+              <li><svg class="ico" aria-hidden="true"><use href="#i-check-circle"/></svg><span>부탁하지 않아도 링크가 대신 말해 줘요<small>원하는 선물이 카드에 적혀 있어요</small></span></li>
+              <li><svg class="ico" aria-hidden="true"><use href="#i-check-circle"/></svg><span>친구는 고민 없이, 형편대로 보태요<small>금액은 서로 보이지 않아요</small></span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8 마무리 권유 -->
+    <section class="final" aria-labelledby="end-title">
+      <div class="wrap">
+        <div class="final-box reveal">
+          <div>
+            <span class="eyebrow"><span class="dot" aria-hidden="true"></span>곧 시범 운영을 시작해요</span>
+            <h2 class="h-sec" id="end-title">이번 생일엔<br>원하는 선물을 받아 봐요</h2>
+            <p class="lead">갖고 싶은 선물 하나만 정하면 시작할 수 있어요.</p>
+            <a class="cta" href="#start">선물 올리러 가기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+            <div class="final-trust">
+              <span><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>친구는 로그인 없이</span>
+              <span><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>돈은 주인공 통장으로</span>
+              <span><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>금액은 비공개</span>
+            </div>
+          </div>
+          <div class="final-art"><img src="images/img-20-full.webp" alt="" width="480" height="360" loading="lazy" decoding="async"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 9 바닥글 -->
+  <footer class="foot">
+    <div class="wrap">
+      <div class="row">
+        <span class="brand" style="font-size:14px;color:var(--c-ink)"><span class="logo" aria-hidden="true"></span>생일 선물 펀딩(가칭)</span>
+        <nav aria-label="바닥글"><a href="#how">쓰는 법</a><a href="#features">특징</a><a href="#top">맨 위로</a></nav>
+      </div>
+      <p>시범 운영을 준비하는 서비스예요. 화면과 문구는 바뀔 수 있어요. 만 14세 이상만 쓸 수 있어요.<br>카카오톡은 카카오의 상표예요.</p>
+    </div>
+  </footer>
+
+  <div class="sticky-cta" id="sticky" aria-hidden="true">
+    <span>생일 위시리스트 만들기</span>
+    <a class="cta" href="#start" tabindex="-1">시작하기<span class="arw"><svg class="ico"><use href="#i-arrow"/></svg></span></a>
+  </div>
+</div>
+<script>
+(function () {
+  var root = document.querySelector('.sn');
+  if (!('IntersectionObserver' in window)) return;
+  root.classList.add('js');
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var t = e.target; t.classList.add('in');
+      var d = (parseFloat(getComputedStyle(t).getPropertyValue('--i')) || 0) * 90;
+      setTimeout(function () { t.classList.add('done'); }, 1000 + d);
+      e.target.querySelectorAll('[data-bar]').forEach(function (b) { b.style.transform = 'scaleX(.4)'; });
+      io.unobserve(e.target);
+    });
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+  root.querySelectorAll('.reveal').forEach(function (el) { io.observe(el); });
+  root.querySelectorAll('[data-bar]').forEach(function (b) { b.style.transform = 'scaleX(0)'; });
+  root.querySelectorAll('.zig-art, .tile-big').forEach(function (el) { io.observe(el); });
+  // 첫 화면 안 요소는 관찰 신호가 늦어도 바로 보이게 함
+  setTimeout(function () {
+    root.querySelectorAll('.reveal:not(.in)').forEach(function (el) {
+      if (el.getBoundingClientRect().top < window.innerHeight) { el.classList.add('in', 'done'); }
+    });
+  }, 1200);
+
+  var sticky = document.getElementById('sticky'), hero = document.querySelector('.hero');
+  new IntersectionObserver(function (entries) {
+    var past = !entries[0].isIntersecting && entries[0].boundingClientRect.top < 0;
+    sticky.classList.toggle('show', past);
+    sticky.setAttribute('aria-hidden', String(!past));
+    sticky.querySelector('a').tabIndex = past ? 0 : -1;
+  }).observe(hero);
+})();
+</script>
+</body>
+</html>

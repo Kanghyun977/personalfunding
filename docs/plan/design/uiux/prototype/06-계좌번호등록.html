@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>06 계좌번호 등록 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  .bank-btn { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; }
+  .bank-list { display: flex; flex-direction: column; margin-top: var(--spacing-s); }
+  .bank-list button { min-height: 48px; text-align: left; padding: 0 8px; border-bottom: 1px solid var(--color-line); }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="계좌번호 등록" back="05-받을곳연결(송금앱링크).html" step="4"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="title1">돈 받을 계좌를 알려 주세요</h2>
+      <div class="field">
+        <span class="label" id="bank-label">은행</span>
+        <button type="button" class="input bank-btn" id="bank" aria-labelledby="bank-label bank-value" aria-describedby="bank-err"><span id="bank-value">은행 고르기</span><span aria-hidden="true">▼</span></button>
+        <p class="error-msg" id="bank-err" role="alert"></p>
+      </div>
+      <div class="field">
+        <label for="account">계좌번호</label>
+        <input class="input" id="account" inputmode="numeric" placeholder="숫자와 - 만" aria-describedby="account-err" autocomplete="off">
+        <p class="error-msg" id="account-err" role="alert"></p>
+      </div>
+      <div class="field">
+        <label for="holder">받는 사람 이름</label>
+        <input class="input" id="holder" maxlength="20" aria-describedby="holder-help holder-err" autocomplete="off">
+        <p class="help" id="holder-help">친구가 송금 앱에서 견줘 볼 이름이에요.</p>
+        <p class="error-msg" id="holder-err" role="alert"></p>
+      </div>
+      <div class="info-box mt-l"><span class="ico" aria-hidden="true">!</span><p>송금 앱 링크를 쓰면 계좌번호가 화면에 직접 보이지 않아요</p></div>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="next">다음</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, review = B.qs('from') === 'review';
+  var bankBtn = document.getElementById('bank'), account = document.getElementById('account'), holder = document.getElementById('holder');
+  var next = document.getElementById('next'), bank = '';
+  if (review) {
+    next.textContent = '확인으로 돌아가기';
+    document.getElementById('hdr-back').href = B.PAGES.p05 + '?from=review';
+  }
+  var d = B.Store.get().draft;
+  bank = d.bank || ''; account.value = d.account || ''; holder.value = d.holder || '';
+  function renderBank() { document.getElementById('bank-value').textContent = bank || '은행 고르기'; }
+  function save() { B.Store.update(function (s) { s.draft.bank = bank; s.draft.account = account.value; s.draft.holder = holder.value.trim(); }); }
+  function err(id, input, msg) { document.getElementById(id).textContent = msg; if (input) input.setAttribute('aria-invalid', msg ? 'true' : 'false'); }
+
+  bankBtn.addEventListener('click', function () {
+    var s = B.sheet({
+      title: '은행 고르기',
+      html: '<div class="bank-list">' + B.TEXT.banks.map(function (b) { return '<button type="button" data-bank="' + b + '">' + b + '</button>'; }).join('') + '</div>'
+    });
+    s.el.querySelectorAll('[data-bank]').forEach(function (b) {
+      b.addEventListener('click', function () { bank = b.dataset.bank; renderBank(); save(); err('bank-err', bankBtn, ''); s.close(); });
+    });
+  });
+  account.addEventListener('input', function () { account.value = account.value.replace(/[^0-9-]/g, ''); save(); if (account.value) err('account-err', account, ''); });
+  holder.addEventListener('input', function () { save(); if (holder.value.trim()) err('holder-err', holder, ''); });
+
+  next.addEventListener('click', function () {
+    var first = null;
+    if (!bank) { err('bank-err', bankBtn, '이 칸을 채워 주세요'); first = first || bankBtn; }
+    if (!/[0-9]/.test(account.value)) { err('account-err', account, '이 칸을 채워 주세요'); first = first || account; }
+    if (!holder.value.trim()) { err('holder-err', holder, '이 칸을 채워 주세요'); first = first || holder; }
+    if (first) { first.focus(); return; }
+    B.Store.update(function (s) { s.draft.recvType = 'account'; });
+    location.href = review ? B.PAGES.p09 : B.PAGES.p07;
+  });
+  renderBank();
+});
+</script>
+</body>
+</html>

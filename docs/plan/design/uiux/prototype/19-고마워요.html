@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>19 고마워요 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style> .change { font-size: var(--font-size-big); font-weight: 800; margin-top: var(--spacing-m); } </style>
+</head>
+<body>
+<div class="app">
+  <app-header title="고마워요"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <div id="scene"></div>
+      <h2 class="title1 mt-l" id="title">고마워요!</h2>
+      <p class="change" id="change" aria-live="polite"></p>
+      <progress-pill id="pill" style="display:block;margin-top:12px"></progress-pill>
+      <p class="body2 mt-m" id="mine"></p>
+      <p class="sub mt-l" id="bank-note"></p>
+    </main>
+    <div class="bottom-bar">
+      <a class="btn-secondary" href="15-초대보기.html" id="back-funding" style="width:100%">펀딩 화면으로</a>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), f = s.funding;
+  if (!f || !s.friend.reported) { location.replace(P.p15); return; }
+  var from = s.friend.prevPercent || 0, to = B.percent(f), reached = f.status === 'full';
+  document.getElementById('scene').innerHTML = reached
+    ? B.imgTag('images/img-20-full.png', '선물 상자 위로 꽃가루가 터지는 축하 그림', '', 'scene-img')
+    : B.imgTag('images/img-19-thanks.png', '하트가 선물 상자로 모이는 그림', '', 'scene-img');
+  if (reached) document.getElementById('title').textContent = '목표를 다 채웠어요!';
+  var ch = document.getElementById('change');
+  ch.textContent = from + '% → ' + from + '%';
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) ch.textContent = from + '% → ' + to + '%';
+  else {
+    var start = null;
+    requestAnimationFrame(function step(t) {
+      if (!start) start = t;
+      var k = Math.min(1, (t - start) / 600);
+      ch.textContent = from + '% → ' + Math.round(from + (to - from) * k) + '%';
+      if (k < 1) requestAnimationFrame(step);
+    });
+    // 화면이 뒤에 있어 움직임이 멈춰도 결과 숫자는 꼭 보이게 함
+    setTimeout(function () { ch.textContent = from + '% → ' + to + '%'; }, 650);
+  }
+  document.getElementById('pill').render(f, { from: from });
+  document.getElementById('mine').textContent = s.friend.nick + ' 님의 마음이 모였어요.';
+  document.getElementById('bank-note').textContent = s.nickname + ' 님 통장에는 보낸 사람 이름과 금액이 찍혀요.';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>02 갖고 싶은 선물 올리기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  .photo-area { display: flex; gap: var(--spacing-m); align-items: flex-start; }
+  .photo-preview { width: 120px; height: 120px; border-radius: 12px; overflow: hidden; }
+  .photo-preview img, .photo-preview .img-ph { width: 120px; height: 120px; object-fit: cover; min-height: 0; }
+  .photo-tools { display: flex; flex-direction: column; }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="갖고 싶은 선물" back="01-시작하기.html" step="1"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <form id="gift-form" novalidate onsubmit="return false">
+        <h2 class="title1">어떤 선물을 받고 싶어요?</h2>
+        <div class="field">
+          <label for="gift-name">선물 이름</label>
+          <input class="input" id="gift-name" name="giftName" maxlength="40" placeholder="예: 무선 이어폰 프로" aria-describedby="name-count name-err" autocomplete="off">
+          <p class="counter" id="name-count">0/40</p>
+          <p class="error-msg" id="name-err" role="alert"></p>
+        </div>
+        <div class="field">
+          <label for="price">가격</label>
+          <div class="input-wrap"><input class="input money" id="price" name="price" inputmode="numeric" placeholder="300,000" aria-describedby="price-err"><span class="unit" aria-hidden="true">원</span></div>
+          <p class="error-msg" id="price-err" role="alert"></p>
+        </div>
+        <div class="field">
+          <span class="label" id="photo-label">사진 또는 쇼핑몰 주소 (하나는 꼭)</span>
+          <div class="photo-area">
+            <button type="button" class="photo-picker" id="pick-photo" aria-describedby="photo-label"><span aria-hidden="true">+</span>사진 고르기</button>
+            <div class="photo-preview" id="photo-empty"><img src="images/img-02-photo-empty.png" alt="" data-desc="사진 자리 빈 상태"></div>
+            <div class="hidden" id="photo-chosen" style="display:flex;gap:8px">
+              <div class="photo-preview" id="photo-preview"></div>
+              <div class="photo-tools">
+                <button type="button" class="btn-text" id="photo-change">바꾸기</button>
+                <button type="button" class="btn-text" id="photo-remove">지우기</button>
+              </div>
+            </div>
+          </div>
+          <p class="help">시연용: 사진 고르기를 누르면 예시 사진이 들어가요.</p>
+        </div>
+        <div class="field">
+          <label for="mall">쇼핑몰 주소</label>
+          <input class="input" id="mall" name="mall" type="url" inputmode="url" placeholder="https://" aria-describedby="media-err">
+          <p class="error-msg" id="media-err" role="alert"></p>
+        </div>
+        <div class="info-box mt-l"><span class="ico" aria-hidden="true">!</span><p>직접 찍은 사진이나 쇼핑몰 주소를 붙여 주세요</p></div>
+      </form>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="next">다음</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, review = B.qs('from') === 'review';
+  var name = document.getElementById('gift-name'), price = document.getElementById('price'), mall = document.getElementById('mall');
+  var next = document.getElementById('next'), photo = '';
+  if (review) { next.textContent = '확인으로 돌아가기'; document.getElementById('hdr-back').href = B.PAGES.p09; }
+
+  var d = B.Store.get().draft;
+  name.value = d.giftName || ''; price.value = d.price ? d.price.toLocaleString('ko-KR') : ''; mall.value = d.mall || '';
+  photo = d.photo || '';
+
+  function renderPhoto() {
+    document.getElementById('photo-empty').classList.toggle('hidden', !!photo);
+    document.getElementById('pick-photo').classList.toggle('hidden', !!photo);
+    document.getElementById('photo-chosen').classList.toggle('hidden', !photo);
+    document.getElementById('photo-preview').innerHTML = photo ? B.imgTag(photo, '선물 사진 미리 보기', '내가 올린 선물 사진 미리 보기') : '';
+  }
+  function count() { document.getElementById('name-count').textContent = name.value.length + '/40'; }
+  function save() {
+    B.Store.update(function (s) {
+      s.draft.giftName = name.value.trim(); s.draft.price = B.parseMoney(price.value);
+      s.draft.mall = mall.value.trim(); s.draft.photo = photo;
+    });
+  }
+  function setErr(input, errId, msg) {
+    document.getElementById(errId).textContent = msg;
+    if (input) input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+  }
+  name.addEventListener('input', function () { count(); save(); if (name.value.trim()) setErr(name, 'name-err', ''); });
+  B.bindMoneyInput(price, function (v) { save(); if (v) setErr(price, 'price-err', ''); });
+  mall.addEventListener('input', function () { save(); if (mall.value.trim()) setErr(null, 'media-err', ''); });
+  function pick() { photo = 'images/img-sample-earphone.png'; renderPhoto(); save(); setErr(null, 'media-err', ''); document.getElementById('photo-change').focus(); }
+  document.getElementById('pick-photo').addEventListener('click', pick);
+  document.getElementById('photo-change').addEventListener('click', pick);
+  document.getElementById('photo-remove').addEventListener('click', function () { photo = ''; renderPhoto(); save(); document.getElementById('pick-photo').focus(); });
+
+  next.addEventListener('click', function () {
+    var ok = true, first = null;
+    if (!name.value.trim()) { setErr(name, 'name-err', '이 칸을 채워 주세요'); ok = false; first = first || name; }
+    if (!B.parseMoney(price.value)) { setErr(price, 'price-err', '이 칸을 채워 주세요'); ok = false; first = first || price; }
+    if (!photo && !mall.value.trim()) { setErr(null, 'media-err', '사진이나 쇼핑몰 주소 중 하나는 꼭 넣어 주세요'); ok = false; first = first || mall; }
+    if (!ok) { first.focus(); return; }
+    B.Store.update(function (s) {
+      // 목표 금액 칸에 가격을 미리 채움 (처음 지날 때만)
+      if (!s.draft.target || !review) s.draft.target = s.draft.target || s.draft.price;
+    });
+    location.href = review ? B.PAGES.p09 : B.PAGES.p03;
+  });
+  count(); renderPhoto();
+});
+</script>
+</body>
+</html>

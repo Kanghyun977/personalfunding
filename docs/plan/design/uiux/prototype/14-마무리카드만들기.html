@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>14 마무리 카드 만들기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  .closing-card { position: relative; width: 100%; max-width: 335px; margin: var(--spacing-s) auto 0; aspect-ratio: 335 / 420; border-radius: var(--radius-card); overflow: hidden; box-shadow: var(--shadow-low); background: var(--color-bg-soft); }
+  .closing-card > img, .closing-card > .img-ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; border-radius: 0; }
+  .closing-card .txt { position: absolute; left: 24px; right: 24px; top: 58%; transform: translateY(-50%); background: #fff; border-radius: var(--radius-card); padding: var(--spacing-m); }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="마무리 카드 만들기" back="13-마무리.html"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <p class="title3" id="pv-title">카드 미리 보기</p>
+      <article class="closing-card" aria-labelledby="pv-title">
+        <img src="images/img-14-card-bg.png" alt="" data-desc="꽃가루와 리본 테두리 카드 배경">
+        <div class="txt">
+          <p class="title3" id="c-name"></p>
+          <p class="body2 mt-xs" id="c-msg"></p>
+          <p class="sub mt-xs hidden" id="c-swap">모인 만큼에 맞는 선물로 바꿨어요</p>
+          <p class="sub mt-s">친구용 짧은 설문 <span aria-hidden="true">↗</span></p>
+        </div>
+      </article>
+      <fieldset class="choice-group mt-l" id="msg-group">
+        <legend class="title2" style="font-size:var(--font-size-h3)">인사 고르기</legend>
+      </fieldset>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="share-kakao">카카오톡으로 보내기</button>
+      <div class="btn-row" style="width:100%">
+        <button type="button" class="btn-secondary" id="share-sms">문자</button>
+        <button type="button" class="btn-secondary" id="copy-link">링크 복사</button>
+        <button type="button" class="btn-secondary" id="share-more">더 보기</button>
+      </div>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), f = s.funding;
+  if (!f || f.missing) { location.replace(P.p01); return; }
+  document.getElementById('c-name').textContent = f.giftName;
+  if (f.shortRule === 'swap' && B.total(f) < f.target) document.getElementById('c-swap').classList.remove('hidden');
+  var group = document.getElementById('msg-group');
+  B.TEXT.closingMsgs.forEach(function (m, i) {
+    var l = document.createElement('label'); l.className = 'choice';
+    l.innerHTML = '<input type="radio" name="msg" value="' + i + '"' + (i === (f.closingMsg || 0) ? ' checked' : '') + '><span>' + m + ' <span class="tag-draft">(시안)</span></span>';
+    group.appendChild(l);
+  });
+  function renderMsg() {
+    var i = +document.querySelector('input[name="msg"]:checked').value;
+    document.getElementById('c-msg').textContent = B.TEXT.closingMsgs[i];
+    B.Store.update(function (st) { st.funding.closingMsg = i; });
+  }
+  group.addEventListener('change', renderMsg); renderMsg();
+  function shared() { B.Store.update(function (st) { st.funding.closingShared = true; }); }
+  function share(ch) {
+    B.outside({
+      title: ch + ' 공유 창',
+      html: '<p>마무리 카드를 보낼 대화방을 고르는 화면이에요.</p><p class="sub mt-s">카드에는 금액 · 계좌 정보 · 친구별 금액이 들어가지 않아요.</p>',
+      actions: [{ label: '서비스로 돌아가기', run: function () { shared(); B.toast('친구 초대 링크 화면에도 마무리 카드가 보여요'); } }]
+    });
+  }
+  document.getElementById('share-kakao').addEventListener('click', function () { share('카카오톡'); });
+  document.getElementById('share-sms').addEventListener('click', function () { share('문자'); });
+  document.getElementById('share-more').addEventListener('click', function () { share('휴대폰 기본'); });
+  document.getElementById('copy-link').addEventListener('click', function () {
+    B.copyText('https://bday.example/i/a8Kq2xZ7'); shared(); B.toast('링크를 복사했어요');
+  });
+});
+</script>
+</body>
+</html>

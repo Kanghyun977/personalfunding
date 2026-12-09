@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>12 통장과 맞춰 보기(정정) - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  .total-box { margin-top: var(--spacing-l); }
+  .report-row .btn-text { font-size: var(--font-size-caption); min-width: 44px; }
+  .report-row .acts { display: flex; gap: 4px; }
+  #add-btn { width: auto; margin-top: var(--spacing-m); }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="통장과 맞춰 보기" back="11-내펀딩.html"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <p class="body2" id="intro"></p>
+      <div class="total-box card" aria-live="polite">
+        <p class="title3" id="total-line"></p>
+        <p class="sub mt-xs" id="rule-line"></p>
+      </div>
+      <h2 class="sr-only">친구가 알린 금액</h2>
+      <ul id="rows" class="mt-m"></ul>
+      <div id="excluded-wrap" class="hidden">
+        <button type="button" class="fold-head" id="fold" aria-expanded="false" aria-controls="excluded-rows"><span id="fold-text"></span><span aria-hidden="true" id="fold-ico">▼</span></button>
+        <ul id="excluded-rows" class="hidden"></ul>
+      </div>
+      <button type="button" class="btn-secondary" id="add-btn">+ 입금 더하기</button>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="done">다 받았어요</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), f = s.funding;
+  // 주인공이 아니거나 끝나지 않은 펀딩이면 들어올 수 없음
+  if (!s.login || !f || f.missing) { location.replace(P.p20 + '?type=D'); return; }
+  if (!B.isEnded(f)) { location.replace(P.p11); return; }
+  var readOnly = f.correctionExpired || f.received;
+  var doneBtn = document.getElementById('done');
+  document.getElementById('intro').innerHTML = readOnly
+    ? '통장과 맞춰 보는 기간이 끝났어요. 이 화면은 나만 봐요.'
+    : '친구가 알린 금액을 통장 입금과 견줘 보세요. ' + B.fmtDate(B.correctionUntil(f)) + '까지 고칠 수 있어요. 이 화면은 나만 봐요.';
+  if (readOnly) { doneBtn.outerHTML = '<a class="btn-primary" href="' + P.p13 + '">마무리 보기</a>'; document.getElementById('add-btn').classList.add('hidden'); }
+
+  function rowHtml(r) {
+    return '<li class="report-row' + (r.excluded ? ' excluded' : '') + '">' +
+      '<span class="nick">' + B.esc(r.nick) + (r.byHost ? ' <span class="pill-tag">내가 더함</span>' : '') +
+      (r.excluded ? ' <span class="pill-tag out">합계에서 빠짐</span>' : '') + '</span>' +
+      '<span class="amt">' + B.won(r.amount) + '</span>' +
+      (readOnly ? '' : '<span class="acts"><button type="button" class="btn-text" data-edit="' + r.id + '">고치기<span class="sr-only"> (' + B.esc(r.nick) + ')</span></button>' +
+        (r.byHost ? '' : '<button type="button" class="btn-text" data-toggle="' + r.id + '" aria-pressed="' + (!!r.excluded) + '">' + (r.excluded ? '되돌리기' : '확인 안 됨') + '<span class="sr-only"> (' + B.esc(r.nick) + ')</span></button>') + '</span>') +
+      '</li>';
+  }
+  function render() {
+    f = B.Store.get().funding;
+    var t = B.total(f);
+    document.getElementById('total-line').textContent = '모인 금액 ' + B.won(t) + ' · ' + B.percent(f) + '%';
+    document.getElementById('rule-line').textContent = B.resultRule(f);
+    var inc = f.reports.filter(function (r) { return !r.excluded; }), exc = f.reports.filter(function (r) { return r.excluded; });
+    document.getElementById('rows').innerHTML = inc.map(rowHtml).join('');
+    document.getElementById('excluded-rows').innerHTML = exc.map(rowHtml).join('');
+    document.getElementById('excluded-wrap').classList.toggle('hidden', !exc.length);
+    document.getElementById('fold-text').textContent = '합계에서 빠진 신고 ' + exc.length + '건';
+  }
+  function update(fn) { B.Store.update(function (st) { fn(st.funding); }); render(); }
+
+  document.getElementById('main').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-toggle],[data-edit]'); if (!t) return;
+    if (t.dataset.toggle) {
+      var id = +t.dataset.toggle;
+      update(function (fd) { fd.reports.forEach(function (r) { if (r.id === id) r.excluded = !r.excluded; }); });
+      var again = document.querySelector('[data-toggle="' + id + '"]');
+      // 빠진 신고는 접힌 묶음으로 들어가므로 초점을 묶음 머리띠로 옮김 (펼쳐져 있으면 그 버튼으로)
+      if (again) {
+        if (again.closest('#excluded-rows') && document.getElementById('excluded-rows').classList.contains('hidden')) document.getElementById('fold').focus();
+        else again.focus();
+      }
+    } else editSheet(+t.dataset.edit);
+  });
+  function openFold(open) {
+    document.getElementById('excluded-rows').classList.toggle('hidden', !open);
+    document.getElementById('fold').setAttribute('aria-expanded', String(open));
+    document.getElementById('fold-ico').textContent = open ? '▲' : '▼';
+  }
+  document.getElementById('fold').addEventListener('click', function () {
+    openFold(this.getAttribute('aria-expanded') !== 'true');
+  });
+
+  function moneyField(id, label, val) {
+    return '<div class="field" style="margin-top:16px"><label for="' + id + '">' + label + '</label><div class="input-wrap">' +
+      '<input class="input money" id="' + id + '" inputmode="numeric" value="' + (val ? val.toLocaleString('ko-KR') : '') + '" aria-describedby="' + id + '-err">' +
+      '<span class="unit" aria-hidden="true">원</span></div><p class="error-msg" id="' + id + '-err" role="alert"></p></div>';
+  }
+  function editSheet(id) {
+    var r = f.reports.filter(function (x) { return x.id === id; })[0];
+    var sh = B.sheet({
+      title: B.esc(r.nick) + ' 님 금액',
+      html: moneyField('edit-amt', '금액', r.amount) +
+        '<div class="mt-l" style="display:flex;flex-direction:column;gap:8px"><button type="button" class="btn-primary" id="edit-save">저장</button>' +
+        '<button type="button" class="btn-secondary" data-close>취소</button></div>'
+    });
+    var inp = sh.el.querySelector('#edit-amt'); B.bindMoneyInput(inp);
+    sh.el.querySelector('#edit-save').addEventListener('click', function () {
+      var v = B.parseMoney(inp.value);
+      if (!v) { sh.el.querySelector('#edit-amt-err').textContent = '0원보다 큰 금액을 써 주세요'; inp.setAttribute('aria-invalid', 'true'); inp.focus(); return; }
+      sh.close(); update(function (fd) { fd.reports.forEach(function (x) { if (x.id === id) x.amount = v; }); });
+    });
+  }
+  document.getElementById('add-btn').addEventListener('click', function () {
+    var sh = B.sheet({
+      title: '입금 더하기',
+      html: '<div class="field" style="margin-top:16px"><label for="add-nick">별명</label>' +
+        '<input class="input" id="add-nick" maxlength="10" aria-describedby="add-nick-help add-nick-err">' +
+        '<p class="help" id="add-nick-help">실명이 아니어도 돼요. 통장에 찍힌 이름 대신 알아볼 별명을 써 주세요</p>' +
+        '<p class="error-msg" id="add-nick-err" role="alert"></p></div>' + moneyField('add-amt', '금액', 0) +
+        '<div class="mt-l" style="display:flex;flex-direction:column;gap:8px"><button type="button" class="btn-primary" id="add-save">더하기</button>' +
+        '<button type="button" class="btn-secondary" data-close>취소</button></div>'
+    });
+    var nick = sh.el.querySelector('#add-nick'), amt = sh.el.querySelector('#add-amt'); B.bindMoneyInput(amt);
+    sh.el.querySelector('#add-save').addEventListener('click', function () {
+      var n = nick.value.trim(), v = B.parseMoney(amt.value), bad = false;
+      sh.el.querySelector('#add-nick-err').textContent = n ? '' : '알아볼 별명을 써 주세요';
+      sh.el.querySelector('#add-amt-err').textContent = v ? '' : '0원보다 큰 금액을 써 주세요';
+      if (!n) { nick.focus(); bad = true; } else if (!v) { amt.focus(); bad = true; }
+      if (bad) return;
+      sh.close();
+      update(function (fd) {
+        var max = fd.reports.reduce(function (a, x) { return Math.max(a, x.id); }, 0);
+        fd.reports.push({ id: max + 1, nick: n, amount: v, byHost: true });
+      });
+    });
+  });
+  if (!readOnly) doneBtn.addEventListener('click', function () {
+    var exc = f.reports.filter(function (r) { return r.excluded; }).length;
+    B.modal({
+      title: '다 받았어요를 누를까요?',
+      desc: '누른 뒤에는 고칠 수 없어요.<br>계좌 정보(송금 앱 링크 · 계좌번호)를 바로 지워요.' + (exc ? '<br><strong>확인 안 됨 ' + exc + '건이 합계에서 빠져요.</strong>' : ''),
+      cancel: '아니요', ok: '네'
+    }).then(function (yes) {
+      if (!yes) return;
+      B.Store.update(function (st) {
+        st.funding.received = true; st.funding.accountDeleted = true;
+        st.funding.link = ''; st.funding.account = ''; st.funding.bank = ''; st.funding.holder = '';
+      });
+      B.toastNext('계좌 정보를 지웠어요');
+      location.href = P.p13;
+    });
+  });
+  render();
+});
+</script>
+</body>
+</html>

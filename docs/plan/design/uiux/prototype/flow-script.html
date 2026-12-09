@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>생일 선물 펀딩(가칭) - 사용자 흐름 발표</title>
+<style>
+  :root {
+    --bg: #121212; --panel: #1C1C1E; --panel-2: #2A2A2D; --line: #3A3A3D;
+    --text: #F2F2F2; --text-2: #B8B8B8; --accent: #FFC72C; --accent-dark: #3A2E0A;
+    --done: #6FCF97; --cap-line: #FF3B30;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", sans-serif;
+    font-size: 15px; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere;
+    display: flex; flex-direction: column; min-height: 100vh;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* 위쪽: 제목 + 흐름 탭 */
+  .top { padding: 14px 24px 0; border-bottom: 1px solid var(--line); background: #0D0D0D; }
+  .top h1 { font-size: 18px; font-weight: 700; }
+  .top h1 small { font-size: 13px; font-weight: 400; color: var(--text-2); margin-left: 8px; }
+  .flow-tabs { display: flex; flex-wrap: wrap; gap: 0 2px; margin-top: 8px; }
+  .flow-tab {
+    flex: 0 0 auto; background: transparent; border: 0; border-bottom: 3px solid transparent;
+    padding: 8px 10px; min-height: 44px; color: var(--text-2); white-space: nowrap; font-size: 14px;
+  }
+  .flow-tab b { color: var(--accent); margin-right: 6px; font-weight: 700; }
+  .flow-tab:hover { color: var(--text); }
+  .flow-tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 700; }
+
+  /* 3단 배치 */
+  .layout {
+    flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px;
+    grid-template-areas: "steps phone narr"; gap: 0; min-height: 0;
+  }
+  .step-list { grid-area: steps; background: var(--panel); border-right: 1px solid var(--line); padding: 20px 16px; overflow: auto; }
+  .phone-area { grid-area: phone; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; gap: 14px; }
+  .narration { grid-area: narr; background: var(--panel); border-left: 1px solid var(--line); padding: 24px 20px; overflow: auto; }
+
+  /* 단계 목록 */
+  .who { font-size: 13px; color: var(--text-2); }
+  .flow-name { font-size: 17px; font-weight: 700; margin: 2px 0 12px; }
+  .progress-label { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-2); }
+  .progress { height: 6px; background: var(--panel-2); border-radius: 3px; margin: 6px 0 16px; overflow: hidden; }
+  .progress > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .steps { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .step-btn {
+    width: 100%; display: flex; align-items: flex-start; gap: 10px; text-align: left;
+    background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 9px 10px; min-height: 44px;
+  }
+  .step-btn:hover { background: var(--panel-2); }
+  .step-btn.current { background: var(--accent-dark); border-color: var(--accent); }
+  .step-num {
+    flex: 0 0 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 12px; font-weight: 700; background: var(--panel-2); color: var(--text-2);
+  }
+  .step-btn.visited .step-num { background: var(--done); color: #0B2615; }
+  .step-btn.current .step-num { background: var(--accent); color: #1A1400; }
+  .step-text { font-size: 14px; line-height: 1.4; }
+  .step-text small { display: block; color: var(--text-2); font-size: 12px; }
+  details.step-wrap > summary { display: none; }
+
+  /* 폰 테두리 + 자막 */
+  .phone-frame {
+    position: relative; background: #000; border-radius: 40px; padding: 12px;
+    box-shadow: 0 0 0 2px #333, 0 20px 50px rgba(0,0,0,.6);
+    height: min(calc(100vh - 230px), 760px); aspect-ratio: 375 / 812; max-width: 100%;
+  }
+  .phone-frame::before {
+    content: ""; position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    width: 90px; height: 6px; border-radius: 3px; background: #222; z-index: 3;
+  }
+  .screen { position: relative; width: 100%; height: 100%; border-radius: 30px; overflow: hidden; background: #FFF8EC; }
+  .screen img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .caption {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+    background: linear-gradient(to bottom, rgba(0,0,0,.78), rgba(0,0,0,.85));
+    padding: 13px 14px 14px;
+  }
+  .caption::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--cap-line); }
+  .caption .cap-title { color: #FFFFFF; font-size: 16px; font-weight: 700; line-height: 1.4; }
+  .caption .cap-title span { color: var(--cap-line); margin-right: 6px; }
+  .caption .cap-desc { color: #AAAAAA; font-size: 14px; line-height: 1.45; margin-top: 2px; }
+  .hide-cap .caption { display: none; }
+
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .ctl { background: var(--panel-2); border: 1px solid var(--line); border-radius: 22px; padding: 8px 16px; min-height: 44px; min-width: 44px; }
+  .ctl:hover:not(:disabled) { border-color: var(--accent); }
+  .ctl:disabled { opacity: .4; cursor: default; }
+  .ctl.primary { background: var(--accent); color: #1A1400; border-color: var(--accent); font-weight: 700; }
+  .counter { color: var(--text-2); font-size: 14px; min-width: 64px; text-align: center; }
+
+  /* 설명 */
+  .narr-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: .5px; margin-top: 18px; }
+  .narr-label:first-child { margin-top: 0; }
+  .narr-title { font-size: 20px; font-weight: 700; line-height: 1.35; margin-top: 4px; }
+  .narr-screen { font-size: 13px; color: var(--text-2); margin-top: 4px; }
+  .narr-action { margin-top: 6px; background: var(--panel-2); border-left: 3px solid var(--accent); padding: 10px 12px; border-radius: 6px; }
+  .narr-text { margin-top: 6px; color: var(--text); }
+  .narr-point { margin-top: 6px; color: var(--text-2); font-size: 14px; }
+  .keys { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 13px; }
+  kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-family: inherit; font-size: 12px; }
+
+  /* 태블릿: 2단 (왼쪽 단계 목록 / 오른쪽 폰 위·설명 아래) */
+  @media (max-width: 1024px) {
+    .layout { grid-template-columns: 220px minmax(0, 1fr); grid-template-areas: "steps phone" "steps narr"; grid-template-rows: auto auto; }
+    .layout { flex: none; }
+    .step-list, .narration { overflow: visible; }
+    .narration { border-left: 0; border-top: 1px solid var(--line); }
+    .phone-frame { height: min(calc(100vh - 260px), 700px); }
+  }
+  /* 모바일: 1단 (단계 목록 접힘, 폰 아래 설명) */
+  @media (max-width: 767px) {
+    .top { padding: 10px 12px 0; }
+    .top h1 { font-size: 16px; }
+    .top h1 small { display: block; margin-left: 0; }
+    .flow-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+    .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "steps" "phone" "narr"; }
+    .step-list { border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; }
+    details.step-wrap > summary {
+      display: flex; justify-content: space-between; align-items: center; min-height: 44px;
+      cursor: pointer; list-style: none; font-weight: 700;
+    }
+    details.step-wrap > summary::-webkit-details-marker { display: none; }
+    details.step-wrap > summary::after { content: "펼치기 ▾"; font-weight: 400; color: var(--text-2); font-size: 13px; }
+    details.step-wrap[open] > summary::after { content: "접기 ▴"; }
+    .step-head { display: none; }
+    details.step-wrap[open] .step-head { display: block; margin-top: 8px; }
+    .phone-area { padding: 14px 10px; }
+    .phone-frame { height: auto; width: min(100%, 340px); border-radius: 32px; padding: 9px; }
+    .screen { border-radius: 24px; }
+    .caption .cap-title { font-size: 15px; }
+    .caption .cap-desc { font-size: 13px; }
+    .narration { padding: 18px 16px 28px; }
+    .keys { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>생일 선물 펀딩(가칭) 사용자 흐름<small>프로토타입 화면을 쓰는 순서대로 넘겨 보는 발표 자료</small></h1>
+  <nav class="flow-tabs" role="tablist" aria-label="사용자 흐름"></nav>
+</header>
+
+<div class="layout">
+  <aside class="step-list" aria-label="이 흐름의 단계">
+    <details class="step-wrap" id="step-wrap" open>
+      <summary id="step-summary">단계 목록</summary>
+      <div class="step-head">
+        <div class="who" id="who"></div>
+        <div class="flow-name" id="flow-name"></div>
+        <div class="progress-label"><span>본 단계</span><span id="progress-text"></span></div>
+        <div class="progress" role="progressbar" aria-label="본 단계 비율" aria-valuemin="0" aria-valuemax="100" id="progress"><span id="progress-bar"></span></div>
+      </div>
+      <ol class="steps" id="steps"></ol>
+    </details>
+  </aside>
+
+  <main class="phone-area">
+    <div class="phone-frame" id="phone">
+      <div class="screen">
+        <img id="shot" src="" alt="">
+        <div class="caption" id="caption" aria-hidden="true">
+          <div class="cap-title"><span id="cap-no"></span><span id="cap-title" style="color:#fff;margin:0"></span></div>
+          <div class="cap-desc" id="cap-desc"></div>
+        </div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="ctl" id="prev" type="button" aria-label="이전 단계">← 이전</button>
+      <span class="counter" id="counter" aria-live="polite"></span>
+      <button class="ctl primary" id="next" type="button" aria-label="다음 단계">다음 →</button>
+      <button class="ctl" id="cap-toggle" type="button" aria-pressed="false">자막 숨기기</button>
+    </div>
+  </main>
+
+  <aside class="narration" aria-live="polite">
+    <div class="narr-label">지금 화면</div>
+    <div class="narr-title" id="n-title"></div>
+    <div class="narr-screen" id="n-screen"></div>
+    <div class="narr-label">사용자가 하는 일</div>
+    <div class="narr-action" id="n-action"></div>
+    <div class="narr-label">설명</div>
+    <div class="narr-text" id="n-text"></div>
+    <div class="narr-point" id="n-point"></div>
+    <div class="keys"><kbd>←</kbd> <kbd>→</kbd> 키로 단계를 넘기고, 왼쪽 목록을 눌러 바로 갈 수 있어요.<br>
+      <kbd>1</kbd> ~ <kbd>7</kbd> 키로 흐름을 바꿀 수 있어요.</div>
+  </aside>
+</div>
+
+<script>
+/* 흐름 F1 ~ F7은 UI/UX 설계서 6.1 "흐름 한눈에 보기"를 그대로 따름. 화면 번호는 설계서 번호 */
+const S = 'screenshots/';
+const flows = [
+  { id: 'F1', name: '펀딩 열기', who: '주인공', steps: [
+    { image: '00-로그인.png', screen: '00', title: '로그인', cap: '환영 인사와 카카오 버튼만 있는 첫 화면이에요',
+      action: '"카카오로 시작하기"를 눌러요.', narration: '처음 들어온 주인공이 보는 화면이에요. 회원 가입을 따로 하지 않고 카카오 계정으로 바로 시작해요.',
+      point: '친구가 보낸 링크로 온 사람은 로그인 없이 볼 수 있다고 함께 알려 줘요.' },
+    { image: '02-카카오동의(시연).png', screen: '00 → 카카오', title: '카카오 로그인 동의', cap: '서비스 밖 화면을 흉내 낸 시연이에요',
+      action: '받는 정보를 확인하고 "동의하고 계속하기"를 눌러요.', narration: '카카오에서 받는 정보는 친구 화면에 보일 닉네임뿐이라고 알려 줘요. 취소하면 로그인 화면에 "카카오 로그인이 필요해요"가 떠요.',
+      point: '실제로는 카카오가 보여 주는 화면이라, 시연임을 표시했어요.' },
+    { image: '01-시작하기.png', screen: '01', title: '시작하기 (서비스 소개)', cap: '서비스가 무엇인지 한 장으로 보여 줘요',
+      action: '쓰는 방법 3단계를 읽고 "선물 올리러 가기"를 눌러요.', narration: '진행 중인 펀딩이 없는 주인공은 로그인 뒤 이 소개 화면으로 와요. 친구들이 조금씩 보태 원하는 선물을 채운다는 생각을 그림과 짧은 글로 알려 줘요.',
+      point: '' },
+    { image: '03-갖고싶은선물올리기.png', screen: '02', title: '갖고 싶은 선물 올리기', cap: '선물 이름 · 가격 · 사진을 적어요',
+      action: '선물 이름과 가격을 쓰고 사진을 올려요.', narration: '7단계 중 첫 단계예요. 위쪽 막대로 지금 몇 번째 단계인지 볼 수 있어요.',
+      point: '쇼핑몰 주소는 써도 되고 안 써도 돼요.' },
+    { image: '04-목표금액정하기.png', screen: '03', title: '목표 금액 정하기', cap: '모을 금액을 정해요',
+      action: '선물 가격을 기준으로 목표 금액을 정해요.', narration: '처음에는 선물 가격이 그대로 들어가 있어서 고치지 않아도 넘어갈 수 있어요.',
+      point: '목표 금액은 친구 화면에 보이지 않아요.' },
+    { image: '05-함께할인원(한사람몫보기).png', screen: '04', title: '함께할 인원 정하기', cap: '몇 명이 함께할지 정하면 한 사람 몫이 보여요',
+      action: '함께할 친구 수를 고르고 한 사람 몫을 확인해요.', narration: '목표 금액을 인원으로 나눈 대략의 금액을 바로 보여 줘서, 친구들에게 부담이 되지 않는지 가늠할 수 있어요.',
+      point: '친구에게는 이 금액이 정해진 값처럼 보이지 않고, 추천 금액 중 하나로만 보여요.' },
+    { image: '06-받을곳연결(송금앱링크).png', screen: '05', title: '받을 곳 연결 (송금 앱)', cap: '친구 돈이 내 통장으로 바로 오게 해요',
+      action: '송금 앱의 "나에게 보내기" 주소를 붙여 넣어요.', narration: '돈은 서비스를 거치지 않고 친구에게서 주인공에게 바로 가요. 그래서 받을 곳을 주인공이 직접 정해요.',
+      point: '서비스는 돈을 맡지 않는다는 점을 화면 위쪽에 먼저 적었어요.' },
+    { image: '07-송금앱에서확인(시연).png', screen: '05 → 송금 앱', title: '송금 앱에서 직접 확인', cap: '내 이름이 받는 사람으로 나오는지 봐요',
+      action: '"직접 열어 보기"를 눌러 받는 사람 이름을 확인하고 돌아와요.', narration: '잘못된 주소를 붙여 넣으면 돈이 엉뚱한 곳으로 갈 수 있어요. 주인공이 한 번 직접 열어 보고 확인 칸에 표시해야 다음으로 넘어가요.',
+      point: '송금 앱 화면은 서비스 밖이라 시연으로 표시했어요.' },
+    { image: '08-계좌번호등록.png', screen: '06', title: '계좌번호 등록 (다른 방법)', cap: '송금 앱이 없으면 계좌번호를 적어요',
+      action: '은행을 고르고 계좌번호와 예금주를 적어요.', narration: '송금 앱 주소를 쓰기 어려운 주인공을 위한 갈림길이에요. 05 화면에서 "송금 앱을 쓸 수 없어요"를 누르면 와요.',
+      point: '펀딩이 끝나면 계좌 정보는 바로 지워져요.' },
+    { image: '09-모자랄때남을때정하기.png', screen: '07', title: '모자랄 때 · 남을 때 정하기', cap: '돈이 모자라거나 남으면 어떻게 할지 미리 정해요',
+      action: '모자랄 때와 남을 때 할 일을 하나씩 골라요.', narration: '끝나고 나서 곤란하지 않도록 미리 기준을 정하고, 친구들도 이 기준을 볼 수 있어요.',
+      point: '고른 기준은 주인공이 직접 지키는 약속이에요.' },
+    { image: '10-생일날짜마감시각.png', screen: '08', title: '생일 날짜 · 마감 시각', cap: '생일과 마감 날짜를 정해요',
+      action: '생일 날짜를 고르면 마감은 생일 전날 밤으로 맞춰져요.', narration: '마감은 날짜만 고르면 되고, 시각은 그날 밤으로 정해져 있어 헷갈리지 않아요.',
+      point: '' },
+    { image: '11-마지막확인과펀딩열기.png', screen: '09', title: '마지막 확인과 펀딩 열기', cap: '적은 내용을 한 번에 보고 펀딩을 열어요',
+      action: '내용을 확인하고, 동의 칸에 표시한 뒤 "펀딩 열기"를 눌러요.', narration: '각 줄 옆 "고치기"를 누르면 그 단계로 갔다가 바로 이 화면으로 돌아와요.',
+      point: '연 뒤에는 선물 정보와 목표 금액을 고칠 수 없다고 미리 알려 줘요.' },
+    { image: '12-열수없음안내창.png', screen: '09-1', title: '열 수 없음 안내', cap: '이미 진행 중인 펀딩이 있으면 새로 열 수 없어요',
+      action: '안내를 읽고 닫아요.', narration: '한 사람이 한 번에 하나의 펀딩만 열 수 있어서, 이미 진행 중이면 이 안내창이 떠요.',
+      point: '흐름 중 갈림길(예외)이에요.' },
+    { image: '13-초대알리기.png', screen: '10', title: '초대 알리기', cap: '펀딩이 열렸어요. 이제 친구들에게 알려요',
+      action: '초대 문구를 고르고 "카카오톡으로 보내기"를 눌러요.', narration: '펀딩을 연 바로 뒤의 화면이에요. 친구들이 받을 모습을 "미리 보기"로 먼저 보여 줘요.',
+      point: '이어지는 내용은 F2 "초대 알리기"에서 볼 수 있어요.' }
+  ]},
+  { id: 'F2', name: '초대 알리기', who: '주인공', steps: [
+    { image: '13-초대알리기.png', screen: '10', title: '초대 알리기', cap: '초대 문구와 미리 보기를 확인해요',
+      action: '보낼 문구를 고르고 미리 보기를 확인해요.', narration: '문구는 준비된 것 중에서 고를 수 있어 부탁하는 말을 직접 쓰는 부담을 줄여요.',
+      point: '미리 보기에는 목표 금액과 선물 가격이 보이지 않아요.' },
+    { image: '14-공유직전안내.png', screen: '10-1', title: '보내기 전 안내', cap: '카카오톡으로 넘어가기 전에 한 번 더 알려 줘요',
+      action: '안내를 읽고 카카오톡으로 넘어가요.', narration: '친한 친구들에게만 보내 달라는 안내를 보여 준 뒤 카카오톡 공유 창으로 넘어가요.',
+      point: '카카오톡 공유 창 자체는 서비스 밖이에요.' },
+    { image: '15-링크복사알림.png', screen: '10', title: '링크 복사', cap: '카카오톡이 아니어도 주소를 복사해 보낼 수 있어요',
+      action: '"링크 복사"를 누르고 원하는 곳에 붙여 넣어요.', narration: '복사하면 아래쪽에 짧은 알림이 잠깐 떴다가 사라져요.',
+      point: '문자나 다른 앱으로 보내는 버튼도 함께 있어요.' },
+    { image: '16-내펀딩(진행중).png', screen: '11', title: '내 펀딩 (진행 중)', cap: '얼마나 모였는지 한눈에 봐요',
+      action: '모인 정도와 남은 날짜를 확인해요.', narration: '친구들이 보탠 뒤 알려 준 내용이 모여 비율과 축하한 사람 수로 보여요.',
+      point: '' }
+  ]},
+  { id: 'F3', name: '다시 들어와 진행 보기', who: '주인공', steps: [
+    { image: '00-로그인.png', screen: '00', title: '로그인', cap: '다시 들어온 주인공도 로그인 화면에서 시작해요',
+      action: '"카카오로 시작하기"를 누르고 동의해요.', narration: '펀딩이 있는지 없는지에 따라 로그인 다음 화면이 달라져요.',
+      point: '' },
+    { image: '16-내펀딩(진행중).png', screen: '11', title: '내 펀딩 (펀딩이 있을 때)', cap: '진행 중이거나 끝난 뒤 맞춰 보는 기간이면 바로 여기로 와요',
+      action: '모인 정도를 보고, 필요하면 초대를 다시 보내요.', narration: '진행 중인 펀딩이 있거나, 끝난 뒤 통장과 맞춰 보는 기간이면 로그인 다음에 곧바로 내 펀딩 화면이 열려요.',
+      point: '' },
+    { image: '01-시작하기.png', screen: '01', title: '시작하기 (펀딩이 없을 때)', cap: '펀딩이 없으면 소개 화면으로 와요',
+      action: '"선물 올리러 가기"를 눌러 새 펀딩을 시작해요.', narration: '펀딩이 없으면 소개 화면을 거쳐 F1 "펀딩 열기"의 선물 올리기 단계로 이어져요.',
+      point: '' }
+  ]},
+  { id: 'F4', name: '끝난 뒤 정정 · 마무리', who: '주인공', steps: [
+    { image: '17-내펀딩(끝남).png', screen: '11', title: '내 펀딩 (끝남)', cap: '마감이 지나면 통장과 맞춰 보라고 안내해요',
+      action: '"통장과 맞춰 보기"를 눌러요.', narration: '친구들이 알려 준 금액과 실제 통장에 들어온 돈이 다를 수 있어서, 마무리 전에 한 번 맞춰 봐요.',
+      point: '' },
+    { image: '18-통장과맞춰보기(정정).png', screen: '12', title: '통장과 맞춰 보기', cap: '친구별 금액을 통장과 비교해요',
+      action: '친구별 금액을 보며 다르면 고치고, 들어오지 않았으면 "확인 안 됨"을 눌러요.', narration: '서비스는 돈을 직접 받지 않기 때문에, 실제로 들어온 돈은 주인공만 확인할 수 있어요.',
+      point: '' },
+    { image: '19-금액고치기창.png', screen: '12-1', title: '금액 고치기', cap: '통장과 다른 금액을 바로잡아요',
+      action: '실제로 들어온 금액으로 고쳐요.', narration: '아래에서 올라오는 작은 창에서 금액만 바꾸면 돼요.',
+      point: '' },
+    { image: '20-입금더하기창.png', screen: '12-1', title: '입금 더하기', cap: '알리지 않고 보낸 친구의 돈을 더해요',
+      action: '"입금 더하기"를 눌러 별명과 금액을 적어요.', narration: '"보냈어요"를 누르지 않은 친구의 돈도 주인공이 직접 더해서 합계에 넣을 수 있어요.',
+      point: '주인공이 더한 줄에는 "내가 더함" 표시가 붙어요.' },
+    { image: '21-다받았어요확인창.png', screen: '12-2', title: '"다 받았어요" 확인', cap: '누르면 더는 고칠 수 없어요',
+      action: '안내를 읽고 "네"를 눌러요.', narration: '되돌릴 수 없는 버튼이라 한 번 더 묻고, 합계에서 빠지는 건수도 함께 알려 줘요.',
+      point: '이때 계좌 정보도 바로 지워져요.' },
+    { image: '22-마무리.png', screen: '13', title: '마무리', cap: '최종 결과와 미리 정한 기준을 보여 줘요',
+      action: '모인 금액과 정한 기준대로 어떻게 하면 되는지 확인해요.', narration: '모자라거나 남은 경우, 펀딩을 열 때 고른 기준을 다시 보여 줘서 할 일을 분명히 해요.',
+      point: '' },
+    { image: '23-마무리카드만들기.png', screen: '14', title: '마무리 카드 만들기', cap: '친구들에게 고마움을 전하는 카드를 만들어요',
+      action: '인사를 고르고 "카카오톡으로 보내기"를 눌러요.', narration: '선물을 받은 뒤 친구들에게 결과와 고마운 마음을 한 장의 카드로 알려요.',
+      point: '' }
+  ]},
+  { id: 'F5', name: '보태기와 "보냈어요"', who: '친구', steps: [
+    { image: '24-초대보기.png', screen: '15', title: '초대 보기', cap: '단톡방 링크를 누른 친구가 처음 보는 화면이에요',
+      action: '갖고 싶은 선물과 모인 정도를 보고 "보태기"를 눌러요.', narration: '친구 화면에는 모인 비율만 보이고, 목표 금액과 선물 가격은 보이지 않아요.',
+      point: '"못 보태도 괜찮아요"를 함께 적어 부담을 줄였어요.' },
+    { image: '25-보탤금액정하기.png', screen: '16', title: '보탤 금액 정하기', cap: '추천 금액을 누르거나 직접 적어요',
+      action: '추천 금액 중 하나를 고르거나 원하는 금액을 적어요.', narration: '정해진 금액이 아니라 추천일 뿐이라, 친구가 편한 만큼 정할 수 있어요.',
+      point: '' },
+    { image: '26-큰금액확인창.png', screen: '16-1', title: '큰 금액 확인', cap: '평소보다 큰 금액이면 한 번 더 물어요',
+      action: '금액이 맞으면 계속, 아니면 "다시 정하기"를 눌러요.', narration: '숫자를 잘못 눌러 큰돈을 보내는 실수를 막기 위한 안내창이에요.',
+      point: '흐름 중 갈림길이에요.' },
+    { image: '27-보내기전확인.png', screen: '17', title: '보내기 전 확인', cap: '받는 사람 이름을 꼭 확인하라고 알려 줘요',
+      action: '주의 사항을 읽고 "송금 앱으로 보내기"를 눌러요.', narration: '돈은 서비스를 거치지 않고 주인공에게 바로 가서, 서비스가 돈을 돌려드릴 수 없다는 점을 미리 알려요.',
+      point: '' },
+    { image: '32-보내기전확인(계좌번호).png', screen: '17', title: '보내기 전 확인 (계좌번호일 때)', cap: '주인공이 계좌번호로 받으면 번호를 복사해요',
+      action: '계좌번호를 복사해 은행 앱에서 보낸 뒤 "보냈으면 알려 주세요"를 눌러요.', narration: '주인공이 F1에서 계좌번호를 고른 경우의 같은 화면이에요.',
+      point: '' },
+    { image: '28-송금앱(시연).png', screen: '17 → 송금 앱', title: '송금 앱에서 보내기', cap: '송금 앱에서 직접 보내요 (시연)',
+      action: '송금 앱에서 금액을 적어 보내고 서비스로 돌아와요.', narration: '실제 돈은 친구의 송금 앱에서만 움직여요. 이 화면은 그 과정을 흉내 낸 시연이에요.',
+      point: '' },
+    { image: '29-보냈어요알리기.png', screen: '18', title: '"보냈어요" 알리기', cap: '보낸 금액과 별명을 주인공에게 알려요',
+      action: '별명과 보낸 금액을 확인하고 "보냈어요"를 눌러요.', narration: '서비스는 돈을 보지 못하기 때문에, 친구가 직접 알려 줘야 모인 정도에 반영돼요.',
+      point: '실명이 아니어도 돼요.' },
+    { image: '30-고마워요.png', screen: '19', title: '고마워요', cap: '내가 보탠 만큼 모인 정도가 올라가요',
+      action: '올라간 비율을 보고 "펀딩 화면으로"를 눌러요.', narration: '보태기 전과 후의 비율을 함께 보여 줘서 내 마음이 얼마나 보탬이 됐는지 느낄 수 있어요.',
+      point: '' },
+    { image: '31-초대보기(이미알림).png', screen: '15', title: '초대 보기 (이미 알림)', cap: '이미 알린 친구에게는 그 사실을 보여 줘요',
+      action: '같은 초대를 다시 열어도 알린 사실을 확인할 수 있어요.', narration: '같은 친구가 두 번 알리는 일을 막아 줘요.',
+      point: '' }
+  ]},
+  { id: 'F6', name: '송금 앱에 다녀와 이어서 알리기', who: '친구', steps: [
+    { image: '28-송금앱(시연).png', screen: '송금 앱', title: '송금 앱에서 보내기', cap: '송금 앱에서 돈을 보낸 직후예요 (시연)',
+      action: '보내기를 마치고 서비스로 돌아와요.', narration: '송금 앱에 다녀오는 동안 서비스 화면을 닫았더라도 이어서 알릴 수 있어야 해요.',
+      point: '' },
+    { image: '29-보냈어요알리기.png', screen: '18', title: '"보냈어요" 알리기로 이어짐', cap: '돌아오면 알리기 화면이 바로 열려요',
+      action: '별명과 금액을 확인하고 "보냈어요"를 눌러요.', narration: '송금 앱에서 돌아오거나, 단톡방의 초대 링크를 다시 눌러도 처음 화면이 아니라 이 화면으로 와요. 보낼 금액도 그대로 남아 있어요.',
+      point: '아직 안 보냈다면 아래 "송금 앱 다시 열기"를 누르면 돼요.' }
+  ]},
+  { id: 'F7', name: '끝난 펀딩 · 예외', who: '친구', steps: [
+    { image: '33-상태안내(다모였어요).png', screen: '20-A', title: '다 모였어요', cap: '목표를 채운 펀딩이에요',
+      action: '"이미 다 모였어요" 안내와 주인공의 마무리 카드를 봐요.', narration: '이미 다 모인 펀딩 링크를 누르면 보태는 대신 결과를 보여 줘요.',
+      point: '' },
+    { image: '34-상태안내(마감됐어요).png', screen: '20-B', title: '마감됐어요', cap: '마감 시각이 지난 펀딩이에요',
+      action: '안내를 읽어요.', narration: '마감이 지나면 더 보탤 수 없다고 알려 주고, 주인공에게 직접 마음을 전하도록 안내해요.',
+      point: '' },
+    { image: '35-상태안내(볼수없음).png', screen: '20-C', title: '지금은 볼 수 없어요', cap: '잠시 멈춘 펀딩이에요',
+      action: '안내를 읽어요.', narration: '펀딩이 잠시 멈춘 경우에 보이는 화면이에요.',
+      point: '' },
+    { image: '36-상태안내(찾을수없음).png', screen: '20-D', title: '찾을 수 없어요', cap: '없거나 주소가 잘못된 펀딩이에요',
+      action: '안내를 읽어요.', narration: '지워졌거나 주소가 잘못된 경우예요.',
+      point: '' },
+    { image: '37-상태안내(인원다참).png', screen: '20-E', title: '인원이 다 찼어요', cap: '함께할 인원이 모두 찬 펀딩이에요',
+      action: '안내를 읽어요.', narration: '주인공이 정한 인원만큼 이미 보탰다면 보내기 전 확인 단계에서 이 화면으로 와요.',
+      point: '' },
+    { image: '38-보냈어요알리기(끝남안내).png', screen: '18', title: '보냈는데 펀딩이 끝났을 때', cap: '이미 보냈다면 주인공에게 직접 알려 달라고 해요',
+      action: '안내를 읽고 주인공에게 직접 알려요.', narration: '송금 앱에 다녀오는 사이 펀딩이 끝나면 "보냈어요"를 누를 수 없어요. 대신 주인공이 정정 화면에서 더할 수 있다고 알려 줘요.',
+      point: 'F4의 "입금 더하기"와 이어지는 부분이에요.' }
+  ]}
+];
+
+const $ = (id) => document.getElementById(id);
+const tabsEl = document.querySelector('.flow-tabs');
+const visited = flows.map(f => f.steps.map(() => false));
+let fi = 0, si = 0;
+
+flows.forEach((f, i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'flow-tab'; b.dataset.flow = i;
+  b.setAttribute('role', 'tab'); b.id = 'tab-' + i;
+  b.innerHTML = '<b>' + f.id + '</b>' + f.name;
+  b.addEventListener('click', () => selectFlow(i));
+  tabsEl.appendChild(b);
+});
+
+function selectFlow(i) { fi = i; si = 0; renderSteps(); go(0); }
+
+function renderSteps() {
+  const f = flows[fi];
+  document.querySelectorAll('.flow-tab').forEach((t, i) => {
+    const on = i === fi; t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false'); t.tabIndex = on ? 0 : -1;
+  });
+  $('who').textContent = f.id + ' · ' + f.who + ' 흐름';
+  $('flow-name').textContent = f.name;
+  const ol = $('steps'); ol.innerHTML = '';
+  f.steps.forEach((s, j) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<button type="button" class="step-btn" data-step="' + j + '"><span class="step-num">' + (j + 1) +
+      '</span><span class="step-text">' + s.title + '<small>화면 ' + s.screen + '</small></span></button>';
+    li.firstChild.addEventListener('click', () => go(j));
+    ol.appendChild(li);
+  });
+}
+
+function go(j) {
+  const f = flows[fi];
+  si = Math.max(0, Math.min(f.steps.length - 1, j));
+  const s = f.steps[si];
+  visited[fi][si] = true;
+  $('shot').src = S + s.image;
+  $('shot').alt = '화면 ' + s.screen + ' ' + s.title;
+  $('cap-no').textContent = String(si + 1).padStart(2, '0');
+  $('cap-title').textContent = s.title;
+  $('cap-desc').textContent = s.cap;
+  $('n-title').textContent = s.title;
+  $('n-screen').textContent = f.id + ' ' + f.name + ' · ' + (si + 1) + '단계 · 화면 ' + s.screen;
+  $('n-action').textContent = s.action;
+  $('n-text').textContent = s.narration;
+  $('n-point').textContent = s.point || '';
+  $('n-point').hidden = !s.point;
+  $('counter').textContent = (si + 1) + ' / ' + f.steps.length;
+  $('prev').disabled = si === 0;
+  $('next').disabled = si === f.steps.length - 1;
+  document.querySelectorAll('.step-btn').forEach((b, k) => {
+    b.classList.toggle('current', k === si);
+    b.classList.toggle('visited', visited[fi][k] && k !== si);
+    if (k === si) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+    b.querySelector('.step-num').textContent = (visited[fi][k] && k !== si) ? '✓' : (k + 1);
+  });
+  const seen = visited[fi].filter(Boolean).length;
+  const pct = Math.round(seen / f.steps.length * 100);
+  $('progress-bar').style.width = pct + '%';
+  $('progress').setAttribute('aria-valuenow', pct);
+  $('progress-text').textContent = seen + ' / ' + f.steps.length;
+  $('step-summary').textContent = f.id + ' 단계 목록 (' + (si + 1) + ' / ' + f.steps.length + ')';
+}
+
+$('prev').addEventListener('click', () => go(si - 1));
+$('next').addEventListener('click', () => go(si + 1));
+$('cap-toggle').addEventListener('click', (e) => {
+  const hidden = $('phone').classList.toggle('hide-cap');
+  e.currentTarget.textContent = hidden ? '자막 보이기' : '자막 숨기기';
+  e.currentTarget.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); go(si + 1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); go(si - 1); }
+  else if (/^[1-7]$/.test(e.key)) { selectFlow(Number(e.key) - 1); }
+});
+if (window.matchMedia('(max-width: 767px)').matches) $('step-wrap').open = false;
+
+selectFlow(0);
+</script>
+</body>
+</html>

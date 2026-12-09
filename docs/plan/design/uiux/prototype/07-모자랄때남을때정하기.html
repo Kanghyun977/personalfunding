@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>07 모자랄 때 · 남을 때 정하기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style> fieldset { margin-top: var(--spacing-l); } </style>
+</head>
+<body>
+<div class="app">
+  <app-header title="모자랄 때 · 남을 때" back="05-받을곳연결(송금앱링크).html" step="5"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="title1">미리 정해 두면 친구들과<br>어색할 일이 없어요</h2>
+      <form id="rule-form" onsubmit="return false">
+        <fieldset class="choice-group">
+          <legend>목표보다 모자라면</legend>
+          <label class="choice"><input type="radio" name="short" value="fill"><span>남은 금액은 내가 채워서<br>원래 선물을 살게요</span></label>
+          <label class="choice"><input type="radio" name="short" value="swap"><span>모인 만큼에 맞는 다른 선물로<br>바꾸고 마무리 카드에 알릴게요</span></label>
+        </fieldset>
+        <fieldset class="choice-group">
+          <legend>목표보다 남으면</legend>
+          <label class="choice"><input type="radio" name="over" value="use"><span>선물에 같이 쓸게요<br><span class="sub">(옵션 · 배송비 등)</span></span></label>
+          <label class="choice"><input type="radio" name="over" value="ret"><span>남은 돈은 내가 친구들에게<br>직접 돌려줄게요</span></label>
+        </fieldset>
+      </form>
+      <p class="sub mt-l">고른 내용은 친구 화면에 한 줄로 보여요.<br>연 뒤에는 바꿀 수 없어요.</p>
+      <p class="error-msg" id="rule-err" role="alert"></p>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="next">다음</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, review = B.qs('from') === 'review', next = document.getElementById('next'), err = document.getElementById('rule-err');
+  var d = B.Store.get().draft;
+  if (d.recvType === 'account') document.getElementById('hdr-back').href = B.PAGES.p06;
+  if (review) { next.textContent = '확인으로 돌아가기'; document.getElementById('hdr-back').href = B.PAGES.p09; }
+  function pick(name) { var el = document.querySelector('input[name="' + name + '"]:checked'); return el ? el.value : ''; }
+  document.querySelectorAll('input[name="short"]').forEach(function (r) { r.checked = r.value === d.shortRule; });
+  document.querySelectorAll('input[name="over"]').forEach(function (r) { r.checked = r.value === d.overRule; });
+  function state() {
+    var ok = pick('short') && pick('over');
+    next.setAttribute('aria-disabled', ok ? 'false' : 'true');
+    if (ok) err.textContent = '';
+    return ok;
+  }
+  document.getElementById('rule-form').addEventListener('change', function () {
+    B.Store.update(function (s) { s.draft.shortRule = pick('short'); s.draft.overRule = pick('over'); });
+    state();
+  });
+  next.addEventListener('click', function () {
+    if (!state()) { err.textContent = '두 가지 모두 골라 주세요'; return; }
+    location.href = review ? B.PAGES.p09 : B.PAGES.p08;
+  });
+  state();
+});
+</script>
+</body>
+</html>

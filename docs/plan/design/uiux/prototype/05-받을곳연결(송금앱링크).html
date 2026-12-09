@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>05 받을 곳 연결(송금 앱 링크) - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<style>
+  .stepno { font-weight: 700; margin-top: var(--spacing-l); }
+  #open-link { width: auto; margin-top: var(--spacing-s); }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="받을 곳" back="04-함께할인원(한사람몫보기).html" step="4"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="title1">친구가 보낸 돈은<br>내 통장으로 바로 와요</h2>
+      <p class="sub mt-s">서비스는 돈을 맡지 않아요.</p>
+      <div class="field">
+        <label for="link" class="stepno">① 송금 앱의 "나에게 보내기" 링크를 붙여 주세요</label>
+        <input class="input" id="link" type="url" inputmode="url" placeholder="https://" aria-describedby="link-err">
+        <p class="error-msg" id="link-err" role="alert"></p>
+      </div>
+      <section id="verify" aria-labelledby="verify-title">
+        <p class="stepno" id="verify-title">② 직접 열어서 확인해 주세요</p>
+        <button type="button" class="btn-secondary" id="open-link">직접 열어 보기 <span aria-hidden="true">↗</span><span class="sr-only">(새 창으로 열림)</span></button>
+        <p class="sub mt-s">내 이름이 받는 사람으로<br>나오는지 봐 주세요.</p>
+        <label class="check mt-m"><input type="checkbox" id="confirm" disabled aria-describedby="confirm-err"><span>내 계좌로 가는 것을 확인했어요</span></label>
+        <p class="error-msg" id="confirm-err" role="alert"></p>
+      </section>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="next">다음</button>
+      <a class="btn-text" id="no-app" href="06-계좌번호등록.html">송금 앱을 쓸 수 없어요</a>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, review = B.qs('from') === 'review';
+  var link = document.getElementById('link'), confirm = document.getElementById('confirm'), next = document.getElementById('next');
+  var linkErr = document.getElementById('link-err'), confErr = document.getElementById('confirm-err');
+  if (review) {
+    next.textContent = '확인으로 돌아가기'; document.getElementById('hdr-back').href = B.PAGES.p09;
+    document.getElementById('no-app').href = B.PAGES.p06 + '?from=review';
+  }
+  var d = B.Store.get().draft;
+  link.value = d.link || '';
+  if (d.linkOpened && d.link) { confirm.disabled = false; confirm.checked = !!d.linkConfirmed; }
+
+  function validUrl(v) { return /^https?:\/\/\S+\.\S+/.test(v); }
+  function state() {
+    var ok = validUrl(link.value.trim()) && confirm.checked;
+    next.setAttribute('aria-disabled', ok ? 'false' : 'true');
+  }
+  link.addEventListener('input', function () {
+    B.Store.update(function (s) { s.draft.link = link.value.trim(); s.draft.linkOpened = false; s.draft.linkConfirmed = false; });
+    confirm.checked = false; confirm.disabled = true;
+    linkErr.textContent = ''; link.setAttribute('aria-invalid', 'false'); state();
+  });
+  confirm.addEventListener('change', function () {
+    B.Store.update(function (s) { s.draft.linkConfirmed = confirm.checked; });
+    confErr.textContent = ''; state();
+  });
+  document.getElementById('open-link').addEventListener('click', function () {
+    if (!validUrl(link.value.trim())) {
+      linkErr.textContent = '송금 앱의 \'나에게 보내기\' 링크를 붙여 주세요'; link.setAttribute('aria-invalid', 'true'); link.focus(); return;
+    }
+    var nick = B.Store.get().nickname;
+    B.outside({
+      title: '송금 앱',
+      html: '<p>받는 사람: <strong>' + B.esc(nick) + '</strong> (내 계좌)</p><p class="sub mt-s">이름이 맞는지 보고 돌아와 주세요.</p>',
+      actions: [{ label: '서비스로 돌아가기', run: function () {
+        B.Store.update(function (s) { s.draft.linkOpened = true; });
+        confirm.disabled = false; confirm.focus();
+      } }]
+    });
+  });
+  next.addEventListener('click', function () {
+    if (!validUrl(link.value.trim())) {
+      linkErr.textContent = '송금 앱의 \'나에게 보내기\' 링크를 붙여 주세요'; link.setAttribute('aria-invalid', 'true'); link.focus(); return;
+    }
+    if (!confirm.checked) {
+      confErr.textContent = '직접 열어서 확인해 주세요';
+      document.getElementById('verify').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('open-link').focus(); return;
+    }
+    B.Store.update(function (s) { s.draft.recvType = 'link'; });
+    location.href = review ? B.PAGES.p09 : B.PAGES.p07;
+  });
+  state();
+});
+</script>
+</body>
+</html>

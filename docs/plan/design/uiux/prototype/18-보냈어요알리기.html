@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>18 "보냈어요" 알리기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<div class="app">
+  <app-header title="보냈어요 알리기" back="17-보내기전확인.html"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <div class="notice-box hidden" id="ended-msg" role="alert"><span class="ico" aria-hidden="true">!</span>
+        <p>펀딩은 끝났어요. 이미 보냈다면 주인공에게 직접 알려 주세요. 주인공이 정정 화면에서 더할 수 있어요</p></div>
+      <h2 class="title1" id="q">보내셨나요?</h2>
+      <p class="sub mt-xs">주인공이 알아볼 수 있게 알려 주세요.</p>
+      <div class="field">
+        <label for="nick">별명</label>
+        <input class="input" id="nick" maxlength="10" aria-describedby="nick-help nick-count nick-err" autocomplete="nickname">
+        <p class="counter" id="nick-count">0/10</p>
+        <p class="help" id="nick-help" style="margin-top:0">실명이 아니어도 돼요.</p>
+        <p class="error-msg" id="nick-err" role="alert"></p>
+      </div>
+      <div class="field">
+        <label for="amount">보낸 금액</label>
+        <div class="input-wrap"><input class="input money" id="amount" inputmode="numeric" aria-describedby="amount-err"><span class="unit" aria-hidden="true">원</span></div>
+        <p class="error-msg" id="amount-err" role="alert"></p>
+      </div>
+      <p class="sub mt-l">별명과 금액은 보태기에 필요한 정보예요.</p>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="sent">보냈어요</button>
+      <a class="btn-text" href="17-보내기전확인.html" id="not-yet">아직 안 보냈어요 · 송금 앱 다시 열기</a>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), f = s.funding;
+  if (!f || f.missing || f.paused) { location.replace(P.p20); return; }
+  var nick = document.getElementById('nick'), amount = document.getElementById('amount'), btn = document.getElementById('sent');
+  nick.value = s.friend.nick || ''; amount.value = s.friend.amount ? s.friend.amount.toLocaleString('ko-KR') : '';
+  function count() { document.getElementById('nick-count').textContent = nick.value.length + '/10'; }
+  nick.addEventListener('input', function () { count(); document.getElementById('nick-err').textContent = ''; nick.setAttribute('aria-invalid', 'false'); });
+  B.bindMoneyInput(amount, function () { document.getElementById('amount-err').textContent = ''; amount.setAttribute('aria-invalid', 'false'); });
+  count();
+  function showEnded() {
+    document.getElementById('ended-msg').classList.remove('hidden');
+    btn.disabled = true; btn.textContent = '보냈어요';
+    window.scrollTo(0, 0);
+  }
+  if (B.isEnded(f)) showEnded();
+
+  btn.addEventListener('click', function () {
+    var n = nick.value.trim(), v = B.parseMoney(amount.value), cur = B.Store.get().funding;
+    if (!n) { document.getElementById('nick-err').textContent = '주인공이 알아볼 별명을 써 주세요'; nick.setAttribute('aria-invalid', 'true'); nick.focus(); return; }
+    if (!v) { document.getElementById('amount-err').textContent = '0원보다 큰 금액을 써 주세요'; amount.setAttribute('aria-invalid', 'true'); amount.focus(); return; }
+    if (v > cur.target) { document.getElementById('amount-err').textContent = '이 금액은 보탤 수 없어요. 더 작은 금액을 써 주세요'; amount.setAttribute('aria-invalid', 'true'); amount.focus(); return; }
+    if (B.isEnded(cur)) { showEnded(); return; } // 그사이 끝남: 저장하지 않음
+    B.busy(btn, '저장하는 중');
+    setTimeout(function () {
+      B.Store.update(function (st) {
+        var fd = st.funding;
+        st.friend.prevPercent = B.percent(fd);
+        var max = fd.reports.reduce(function (a, x) { return Math.max(a, x.id); }, 0);
+        fd.reports.push({ id: max + 1, nick: n, amount: v, mine: true });
+        if (B.total(fd) >= fd.target) { fd.status = 'full'; fd.endedAt = B.toISO(B.today0()); }
+        st.friend.nick = n; st.friend.amount = v; st.friend.reported = true; st.friend.pendingReturn = false;
+      });
+      location.href = P.p19;
+    }, 500);
+  });
+});
+</script>
+</body>
+</html>
