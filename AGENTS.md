@@ -243,7 +243,7 @@ DevOps 엔지니어
 - Advisor의 응답은 최대 200자를 초과하지 않게 함
 
 ## 백엔드 서비스 기동/중지
-python3 C:\Users\USER\.claude\plugins\cache\npd\npd\1.2.0/resources/tools/customs/general/run-backend.py [{service-name}] {OPTIONS}
+python3 C:\Users\KANG\.claude\plugins\cache\npd\npd\1.2.2/resources/tools/customs/general/run-backend.py [{service-name}] {OPTIONS}
 OPTIONS:
 ```
 # 전체 서비스 시작 (서비스 간 5초 delay, 기존 실행 중인 서비스는 자동 중지)
@@ -266,7 +266,7 @@ OPTIONS:
 ```
 
 ## 프론트엔드 서비스 기동/중지
-python3 C:\Users\USER\.claude\plugins\cache\npd\npd\1.2.0/resources/tools/customs/general/run-frontend.py [{service-name}] {OPTIONS}
+python3 C:\Users\KANG\.claude\plugins\cache\npd\npd\1.2.2/resources/tools/customs/general/run-frontend.py [{service-name}] {OPTIONS}
 
 ```
 # 프론트엔드 개발 서버 시작
@@ -290,7 +290,7 @@ status
 
 ## 환경변수
 - AI_RUNTIME: Claude Code
-- NPD_PLUGIN_DIR: C:\Users\USER\.claude\plugins\cache\npd\npd\1.2.0
+- NPD_PLUGIN_DIR: C:\Users\KANG\.claude\plugins\cache\npd\npd\1.2.2
 - PROJECT_DIR: E:\workspace\personalfunding
 
 ## 산출물 작성 지침 추가  
