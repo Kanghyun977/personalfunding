@@ -1,0 +1,132 @@
+<svg width="900" height="866" viewBox="0 0 900 866" xmlns="http://www.w3.org/2000/svg" font-family="'Malgun Gothic','맑은 고딕',sans-serif">
+  <rect width="900" height="866" fill="#fafafa"/>
+  <text x="450" y="34" text-anchor="middle" font-size="20" font-weight="bold" fill="#222">솔루션 우선순위 평가 (팀원 11명, B 33표 · F 33표)</text>
+
+  <!-- 영역 배경: 경계선은 3.5표 위치 (4표 이상 = 높음) -->
+  <rect x="100" y="60" width="160" height="346.7" fill="#ffcccc" opacity="0.35"/>
+  <rect x="260" y="60" width="320" height="346.7" fill="#ccffcc" opacity="0.35"/>
+  <rect x="100" y="406.7" width="160" height="173.3" fill="#eeeeee" opacity="0.6"/>
+  <rect x="260" y="406.7" width="320" height="173.3" fill="#cce5ff" opacity="0.35"/>
+
+  <!-- 기준선 -->
+  <line x1="260" y1="60" x2="260" y2="580" stroke="#888" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <line x1="100" y1="406.7" x2="580" y2="406.7" stroke="#888" stroke-width="1.5" stroke-dasharray="6,4"/>
+
+  <!-- 축 -->
+  <line x1="100" y1="580" x2="585" y2="580" stroke="#333" stroke-width="2"/>
+  <line x1="100" y1="580" x2="100" y2="55" stroke="#333" stroke-width="2"/>
+
+  <!-- 눈금 (표 수) -->
+  <g font-size="12" fill="#555" text-anchor="middle">
+    <text x="120" y="598">0</text>
+    <text x="280" y="598">4</text>
+    <text x="440" y="598">8</text>
+    <text x="560" y="598">11</text>
+  </g>
+  <g font-size="12" fill="#555" text-anchor="end">
+    <text x="92" y="562">0</text>
+    <text x="92" y="389">4</text>
+    <text x="92" y="216">8</text>
+    <text x="92" y="86">11</text>
+  </g>
+  <text x="340" y="622" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">실현가능성 (F 표 수) → 높음</text>
+  <text x="50" y="320" text-anchor="middle" font-size="14" font-weight="bold" fill="#222" transform="rotate(-90, 50, 320)">비즈니스 영향도 (B 표 수) → 높음</text>
+
+  <!-- 영역 이름 -->
+  <g font-size="14" font-weight="bold" text-anchor="middle">
+    <text x="180" y="210" fill="#c92a2a">Bit Bets</text>
+    <text x="180" y="228" font-size="11" font-weight="normal" fill="#c92a2a">2순위</text>
+    <text x="420" y="260" fill="#2b8a3e">No Brainers</text>
+    <text x="420" y="278" font-size="11" font-weight="normal" fill="#2b8a3e">1순위</text>
+    <text x="420" y="450" fill="#1864ab">Utilities</text>
+    <text x="420" y="468" font-size="11" font-weight="normal" fill="#1864ab">3순위</text>
+    <text x="190" y="450" fill="#495057">Unwise</text>
+    <text x="190" y="468" font-size="11" font-weight="normal" fill="#495057">4순위</text>
+  </g>
+
+  <!-- 점: x = 120 + 40 × F표, y = 558.3 - 43.3 × B표 -->
+  <g font-size="12" font-weight="bold" fill="#fff" text-anchor="middle">
+    <!-- No Brainers -->
+    <circle cx="480" cy="125" r="13" fill="#2b8a3e"/><text x="480" y="129">E</text>
+    <!-- Bit Bets -->
+    <circle cx="160" cy="81.7" r="13" fill="#e8590c"/><text x="160" y="86">A</text>
+    <circle cx="120" cy="341.7" r="13" fill="#e8590c"/><text x="120" y="346">K</text>
+    <circle cx="160" cy="341.7" r="13" fill="#e8590c"/><text x="160" y="346">D</text>
+    <!-- Utilities -->
+    <circle cx="560" cy="515" r="13" fill="#1971c2"/><text x="560" y="519">C</text>
+    <circle cx="440" cy="558.3" r="13" fill="#1971c2"/><text x="440" y="562">H</text>
+    <!-- Unwise -->
+    <circle cx="240" cy="558.3" r="13" fill="#868e96"/><text x="240" y="562">B</text>
+    <circle cx="120" cy="515" r="11" fill="#868e96"/><text x="120" y="519">F</text>
+    <!-- 0표/0표 7개: 겹치지 않게 떨어뜨림 -->
+    <g font-size="10">
+      <circle cx="114" cy="546" r="10" fill="#868e96"/><text x="114" y="550">G</text>
+      <circle cx="138" cy="546" r="10" fill="#868e96"/><text x="138" y="550">I</text>
+      <circle cx="162" cy="546" r="10" fill="#868e96"/><text x="162" y="550">J</text>
+      <circle cx="186" cy="546" r="10" fill="#868e96"/><text x="186" y="550">L</text>
+      <circle cx="126" cy="570" r="10" fill="#868e96"/><text x="126" y="574">M</text>
+      <circle cx="150" cy="570" r="10" fill="#868e96"/><text x="150" y="574">N</text>
+      <circle cx="174" cy="570" r="10" fill="#868e96"/><text x="174" y="574">O</text>
+    </g>
+  </g>
+
+  <!-- 핵심 솔루션 강조: 금색 테두리 + 별 -->
+  <g fill="none" stroke="#f59f00" stroke-width="3">
+    <circle cx="480" cy="125" r="18"/>
+    <circle cx="160" cy="81.7" r="18"/>
+    <circle cx="560" cy="515" r="18"/>
+  </g>
+  <g font-size="14" fill="#f59f00" text-anchor="middle">
+    <text x="498" y="110">★</text>
+    <text x="178" y="67">★</text>
+    <text x="578" y="500">★</text>
+  </g>
+
+  <!-- 범례 -->
+  <rect x="608" y="60" width="276" height="520" fill="#fff" stroke="#ccc"/>
+  <text x="620" y="84" font-size="14" font-weight="bold" fill="#222">범례 (B표 / F표)</text>
+  <g font-size="12" fill="#222">
+    <text x="620" y="110" font-weight="bold" fill="#2b8a3e">No Brainers</text>
+    <text x="628" y="130">E  얼마 낼지 고민 줄이기 (10 / 9)</text>
+
+    <text x="620" y="158" font-weight="bold" fill="#e8590c">Bit Bets</text>
+    <text x="628" y="178">A  조금씩 보태 원하는 선물 하나로 (11 / 1)</text>
+    <text x="628" y="198">K  품앗이 장부 (5 / 0)</text>
+    <text x="628" y="218">D  미리 정해 두는 우리 약속 (5 / 1)</text>
+
+    <text x="620" y="246" font-weight="bold" fill="#1971c2">Utilities</text>
+    <text x="628" y="266">C  부탁하는 말 대신 전하기 (1 / 11)</text>
+    <text x="628" y="286">H  돈과 함께 마음도 전하기 (0 / 8)</text>
+
+    <text x="620" y="314" font-weight="bold" fill="#495057">Unwise</text>
+    <text x="628" y="334">B  누가 얼마 냈는지 가리기 (0 / 3)</text>
+    <text x="628" y="354">F  등록부터 배송까지 손 덜기 (1 / 0)</text>
+    <text x="628" y="374">G  생일 알림에서 바로 함께하기 (0 / 0)</text>
+    <text x="628" y="394">I  평소에 조금씩 미리 모으기 (0 / 0)</text>
+    <text x="628" y="414">J  선물값 자체를 줄이기 (0 / 0)</text>
+    <text x="628" y="434">L  경조사로 넓히기 (0 / 0)</text>
+    <text x="628" y="454">M  함께 누리는 선물 (0 / 0)</text>
+    <text x="628" y="474">N  회사 복지비 더하기 (0 / 0)</text>
+    <text x="628" y="494">O  먼저 받고 나중에 모으기 (0 / 0)</text>
+  </g>
+  <g font-size="11" fill="#555">
+    <text x="620" y="524">기준: 각 축 4표 이상(11명의 3분의 1)</text>
+    <text x="620" y="540">이면 '높음'. 점선이 경계임</text>
+    <text x="620" y="562">★ 금색 테두리: 핵심 솔루션 E, A, C</text>
+  </g>
+
+  <!-- 핵심 솔루션 -->
+  <rect x="40" y="640" width="844" height="178" rx="8" fill="#fff8e1" stroke="#f59f00" stroke-width="1.5"/>
+  <text x="56" y="666" font-size="15" font-weight="bold" fill="#222">★ 핵심 솔루션 (3개)</text>
+  <g font-size="12" fill="#222">
+    <text x="56" y="694" font-weight="bold" fill="#2b8a3e">1. E 얼마 낼지 고민 줄이기 (가치 10 / 실현 9)</text>
+    <text x="72" y="712" fill="#444">가치와 실현 가능성 모두 4표를 넘은 유일한 No Brainers. 합계 19표로 가장 많음</text>
+    <text x="56" y="740" font-weight="bold" fill="#e8590c">2. A 조금씩 보태 원하는 선물 하나로 (가치 11 / 실현 1)</text>
+    <text x="72" y="758" fill="#444">11명 모두 가치 표를 준 서비스의 중심. 범위는 '송금 링크와 현황판만, 서비스는 돈을 맡지 않음'으로 한정</text>
+    <text x="56" y="786" font-weight="bold" fill="#1971c2">3. C 부탁하는 말 대신 전하기 (가치 1 / 실현 11)</text>
+    <text x="72" y="804" fill="#444">11명 모두 실현 가능성 표를 줌. 돈과 무관해 가장 빨리 만들 수 있음</text>
+  </g>
+
+  <text x="40" y="836" font-size="11" fill="#666">* 점 위치는 표 수에 비례함. 0표/0표인 7개 항목은 겹치지 않도록 왼쪽 아래 모서리 근처에 조금씩 떨어뜨려 표시함</text>
+  <text x="40" y="852" font-size="11" fill="#666">* AI 팀원 9명 + 사람 팀원 2명 합산. 핵심 솔루션 A는 'F의 1단계(송금 링크와 현황판만)' 범위로 한정함</text>
+</svg>

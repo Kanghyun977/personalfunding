@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{word-break:keep-all;width:1600px;height:900px;background:#fff;font-family:'Pretendard','Pretendard Variable','Malgun Gothic',sans-serif;color:#222}
+.page{position:relative;width:1600px;height:900px;padding:34px 48px 0 48px}
+.crumb{font-size:15px;color:#555;display:flex;gap:56px}
+.title{font-size:40px;font-weight:800;margin-top:14px;letter-spacing:-0.5px}
+.frame{position:absolute;left:48px;top:160px;width:1218px;height:688px;background:#d9d9d9;border-radius:10px;padding:12px 18px 14px 18px}
+.fhead{position:relative;height:36px}
+.ver{position:absolute;left:4px;top:6px;font-size:14px;font-weight:700;color:#555}
+.lc{position:absolute;left:0;right:0;top:0;text-align:center;font-size:24px;color:#2f4b8a;font-weight:500}
+.dot{position:absolute;right:62px;top:22px;width:9px;height:9px;border-radius:50%;background:#7a3b10}
+.grid{display:grid;background:#fff;border:1px solid #9a5a2e;height:612px;
+ grid-template-columns:repeat(5,1fr);grid-template-rows:1fr 1fr 0.82fr}
+.c{border:0.5px solid #9a5a2e;padding:8px 10px;font-size:12.2px;line-height:1.42;overflow:hidden}
+.h{font-size:14.5px;font-weight:700;margin-bottom:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sub{font-size:12.5px;font-weight:700;color:#555;margin:6px 0 3px}
+.c ol,.c ul{padding-left:16px}
+.c ul{list-style:'- '}
+.c li{margin-bottom:2px}
+.uvp{font-size:15px;font-weight:700;line-height:1.5;color:#2f4b8a;margin:4px 2px 0}
+.hlc{font-size:13.5px;line-height:1.5;margin:2px 2px 0}
+.note{font-size:11px;color:#666;margin-top:4px}
+.tag{font-size:10px;font-weight:600;padding:1px 6px;border-radius:9px;white-space:nowrap}
+.t-real{background:#dff1e2;color:#22703a}
+.t-team{background:#dde8f8;color:#2b5aa8}
+.t-hyp{background:#fbe8d4;color:#a35a10}
+.t-calc{background:#e9e9e9;color:#555}
+.num{display:grid;grid-template-columns:auto 1fr 1fr 1fr;gap:1px 10px;margin-top:4px;font-size:12px}
+.num b{font-weight:700}
+.num .r{text-align:right}
+.line{position:absolute;left:1180px;top:179px;width:162px;height:22px;border-top:1.5px solid #7a3b10;border-right:1.5px solid #7a3b10}
+.tips{position:absolute;left:1292px;top:208px;width:262px;height:612px;background:#efefef;border-radius:8px;padding:16px 18px}
+.tips h3{text-align:center;color:#2f4b8a;font-size:21px;font-weight:800;margin-bottom:16px}
+.tips p{font-size:14.5px;line-height:1.55;margin-bottom:14px}
+.tips .row{display:flex;align-items:flex-start;gap:8px;margin-bottom:9px;font-size:13.5px;line-height:1.45}
+.tips .tag{font-size:11.5px;margin-top:1px}
+.foot{position:absolute;left:48px;bottom:16px;font-size:12px;color:#888}
+.pg{position:absolute;right:48px;bottom:16px;font-size:12px;color:#888}
+</style></head><body><div class="page">
+<div class="crumb"><span>4-1</span><span>비즈니스 모델 기획</span></div>
+<div class="title">생일 선물 서비스 린캔버스</div>
+
+<div class="frame">
+ <div class="fhead"><span class="ver">Version: 0.1 (2026-12-04)</span><span class="lc">Lean Canvas</span><span class="dot"></span></div>
+ <div class="grid">
+  <!-- 문제 -->
+  <div class="c" style="grid-column:1;grid-row:1/3">
+   <div class="h">문제 <span class="tag t-real">현상: 실제 인터뷰</span></div>
+   <ol>
+    <li>원하는 선물이 있어도 평소 주고받던 선물값에 맞춰 다른 걸 받거나, 포기하고 직접 삼 <b>(잠정 킹핀 후보)</b></li>
+    <li>취향·필요에 안 맞거나, 이미 가졌거나, 서로 겹치는 선물을 받음</li>
+    <li>받고 싶은 선물을 친구에게 먼저 부탁하기 부담스러움 <span class="tag t-hyp">검증 전</span></li>
+   </ol>
+   <div class="sub" style="margin-top:18px">Existing Alternative</div>
+   <ol>
+    <li>카카오 위시 공유 + 친구가 각자 선물 → 작은 선물 여러 개로 흩어짐</li>
+    <li>총대가 송금 앱으로 걷기 → 독촉·배송을 한 명이 떠맡음</li>
+    <li>직접 구매(내돈내산) → 선물로 받는 경험이 없음</li>
+    <li>선물 모으기 앱(티클·생선찜 등) → 쓰는 사람이 매우 적음</li>
+   </ol>
+  </div>
+  <!-- 솔루션 -->
+  <div class="c" style="grid-column:2;grid-row:1">
+   <div class="h">솔루션 <span class="tag t-team">팀 논의</span></div>
+   <ol>
+    <li>한 사람 몫 미리 보기<br>("8명이면 1인 약 4만 원")</li>
+    <li>조금씩 보태 원하는 선물 하나로<br>(모인 % 화면 → 산 것 사진·인사 카드)</li>
+    <li>"사 줘"라는 말 대신 카드로 전하기<br>("못 보태도 괜찮아" 문구)</li>
+   </ol>
+   <div class="note">꼭 지킬 조건: 서비스는 돈을 맡지 않음,<br>친구별 금액은 어디에도 안 보임</div>
+  </div>
+  <!-- 핵심 지표 -->
+  <div class="c" style="grid-column:2;grid-row:2">
+   <div class="h">핵심 지표 <span class="tag t-hyp">검증 전</span></div>
+   <div style="font-weight:700;margin-bottom:3px">기준 숫자: 한 달 동안 "원하는 선물을 받았다"고 확인된 생일 수</div>
+   <ul>
+    <li>A: 새로 펀딩을 연 주인공 수</li>
+    <li>A: 친구 1명 이상이 보탠 비율</li>
+    <li>R: 다른 생일에 다시 보탠 친구 비율</li>
+    <li>R: 펀딩 1건당 수입</li>
+    <li>R: 1건이 데려온 새 주인공 수</li>
+   </ul>
+   <div class="note">함께 지킬 조건: 친구가 무리하지 않음 / 주인공이 미안해하지 않음</div>
+  </div>
+  <!-- 고유가치제안 -->
+  <div class="c" style="grid-column:3;grid-row:1/3;display:flex;flex-direction:column">
+   <div class="h">고유가치제안 <span class="tag t-team">승인 전 초안</span></div>
+   <div class="uvp">친구는 평소 선물값만큼만 보태고, 나는 정말 갖고 싶던 선물 하나를 "사 줘"라는 말 없이 받는 생일</div>
+   <div style="margin-top:auto"></div>
+   <div class="sub" style="margin-top:0">High-level Concept</div>
+   <div class="hlc">이번 생일도 무난한 선물?<br><b>선물값은 그대로, 선물은 진짜로.</b></div>
+   <div style="height:80px"></div>
+  </div>
+  <!-- 경쟁 우위 -->
+  <div class="c" style="grid-column:4;grid-row:1">
+   <div class="h">경쟁 우위 <span class="tag t-team">팀 논의</span></div>
+   <div style="font-weight:700;margin-bottom:3px">지금은 아직 없음 (기능은 쉽게 따라 할 수 있음)</div>
+   <div class="sub" style="margin-top:4px">쌓아 갈 후보</div>
+   <ol>
+    <li>서로 생일을 돌려주는 친구 모임 묶음</li>
+    <li>어떤 문구·금액·인원에서 끝까지 모이는지에 대한 실제 사용 기록</li>
+    <li>생일에서 쌓은 믿음을 집들이·결혼·돌로 옮기기</li>
+   </ol>
+  </div>
+  <!-- 채널 -->
+  <div class="c" style="grid-column:4;grid-row:2">
+   <div class="h">채널 <span class="tag t-hyp">검증 전</span></div>
+   <ul>
+    <li>주인공이 단톡방에 올리는 공유 카드 (첫 길)</li>
+    <li>지인 친구 모임 20 ~ 30개 시범 운영</li>
+    <li>20 ~ 30대 친구 모임이 많은 커뮤니티</li>
+    <li>카카오 위시에 담은 물건 주소 붙여 넣기</li>
+    <li>앱 설치·가입 없이 링크 한 번으로 참여</li>
+   </ul>
+  </div>
+  <!-- 고객군 -->
+  <div class="c" style="grid-column:5;grid-row:1/3">
+   <div class="h">고객군 <span class="tag t-hyp">검증 전</span></div>
+   <div class="sub" style="margin-top:2px">목표고객군</div>
+   <div style="padding-left:8px">친구들과 비슷한 금액으로 생일 선물을 주고받으며, 그 친구들에게서 원하는 선물을 받고 싶은 생일 주인공 (나이 제한 없음)<br><br>supp)<br>선물을 보태는 친구<br>(가입 없이 참여, 다음 생일의 주인공)</div>
+   <div class="sub" style="margin-top:22px">Early Adopter</div>
+   <div style="padding-left:8px">친구들 지갑이 아직 빠듯한 사회 초년생 시기 20 ~ 30대 생일 주인공<br><br>넓혀 갈 계기)<br>집들이 → 결혼 → 출산·아기 돌</div>
+  </div>
+  <!-- 비용 구조 -->
+  <div class="c" style="grid-column:1/3;grid-row:3;grid-column-end:span 2;width:auto">
+   <div class="h">비용 구조 <span class="tag t-calc">가정 계산</span></div>
+   <div>운영비 첫해 약 530만 원 (인건비 없이 운영하는 기본안)</div>
+   <ul>
+    <li>서버·주소 180만 · 법률 자문 200만 · 카드 디자인 50만 · 알리는 비용 100만</li>
+    <li>은행 연결·결제창·돈 보관 비용 없음 (돈을 맡지 않기 때문)</li>
+    <li>손익분기점: 월 약 88만 원 (한 달 약 446건) → 3년 차 흑자</li>
+    <li>상근 2명 회사로 운영 시 연 약 1억 원 → 3년 안 손익분기점 도달 못 함</li>
+   </ul>
+  </div>
+  <!-- 수익 구조 -->
+  <div class="c" style="grid-column:3/6;grid-row:3">
+   <div class="h">수익 구조 <span class="tag t-calc">가정 계산</span></div>
+   <ul>
+    <li>1순위: 제휴 선물 가게 소개 수수료 (3% 가정) · 보조: 꾸민 카드 1장 1,900원</li>
+    <li>친구가 보내는 돈에서는 수수료를 받지 않음 (송금 수수료 없음)</li>
+   </ul>
+   <div class="num">
+    <span></span><b class="r">1년 차 (2027)</b><b class="r">2년 차 (2028)</b><b class="r">3년 차 (2029)</b>
+    <span>펀딩 건수</span><span class="r">약 1,270건</span><span class="r">약 3,800건</span><span class="r">약 7,700건</span>
+    <span>수입</span><span class="r">약 126만 원</span><span class="r">약 585만 원</span><span class="r">약 1,532만 원</span>
+    <span>영업이익 (인건비 없음)</span><span class="r">약 -404만 원</span><span class="r">약 -158만 원</span><span class="r">약 +467만 원</span>
+   </div>
+  </div>
+ </div>
+</div>
+
+<div class="line"></div>
+<div class="tips">
+ <h3>읽는 법</h3>
+ <p>칸 제목 옆 꼬리표는<br>그 내용의 근거 수준임</p>
+ <div class="row"><span class="tag t-real">실제 인터뷰</span><span>고객경험 인터뷰 2명(A·B)의 기록</span></div>
+ <div class="row"><span class="tag t-team">팀 논의</span><span>팀 투표·검토로 정한 것</span></div>
+ <div class="row"><span class="tag t-hyp">검증 전</span><span>고객 근거가 아직 없는 가설</span></div>
+ <div class="row"><span class="tag t-calc">가정 계산</span><span>가정을 놓고 계산한 숫자. 사실이 아님</span></div>
+ <p style="margin-top:18px">A·R은 고객 단계<br>(데려오기·처음 쓰기·다시 오기·돈 되기·소개하기)의 머리글자</p>
+ <p>실제 고객 문제검증 전 초안임. 검증 뒤 칸마다 다시 봄</p>
+</div>
+<div class="foot">출처: docs/plan/think/비즈니스모델.md</div>
+<div class="pg">2026-12-04</div>
+</div></body></html>

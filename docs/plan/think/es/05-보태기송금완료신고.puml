@@ -1,0 +1,45 @@
+@startuml
+!theme mono
+title 05. 보태기·송금 완료 신고 (③ 보태기 · 친구)
+
+actor "친구" as friend
+participant "참여업무" as join
+participant "펀딩업무" as fund
+participant "(E)외부 송금 앱" as sendapp
+
+note over friend, join : 이전 흐름(04): [이벤트] 펀딩 초대가 친구들에게 공유되었다
+
+loop 목표 미달·마감 전이면 추가 참여
+  friend -> join : [커맨드] 펀딩 초대를 확인한다\n[데이터] 펀딩 초대
+  join --> friend : [이벤트] 친구가 펀딩 초대를 확인했다\n[데이터] 펀딩 정보
+  join --> friend : [이벤트] 친구에게 추천 금액이 보였다\n[데이터] 추천 금액
+  note right
+    [논의 필요] 친구가 안 보태기로 한 것을 서비스가 알 수 있나?
+    (안 보태요 버튼 없음)
+  end note
+
+  friend -> join : [커맨드] 보탤 금액을 정한다\n[데이터] 보탤 금액
+  join --> friend : [이벤트] 친구가 보탤 금액을 정했다\n[데이터] 보탤 금액
+
+  friend -> sendapp : 친구가 주인공에게 실제 송금\n[데이터] 보탤 금액, 받을 곳
+  sendapp --> friend : [이벤트] 친구가 외부 송금 앱에서 주인공에게 송금했다\n[데이터] 송금액
+
+  friend -> join : [커맨드] 송금 완료를 신고한다\n[데이터] 송금액
+  join --> friend : [이벤트] 송금 완료 신고가 등록되었다\n[데이터] 송금 완료 신고
+
+  opt 종료 전에 내 신고를 고치면
+    friend -> join : [커맨드] 종료 전에 내 송금 완료 신고를 수정한다\n[데이터] 고친 송금액
+    join --> friend : [이벤트] 친구가 자신의 송금 완료 신고를 수정했다\n[데이터] 송금 완료 신고
+    note right
+      [정책/규칙] 종료 전에는 친구가 자기 신고를 수정하고,
+      종료 후에는 주인공이 실제 입금과 다른 신고를 정정한다.
+      수정·정정 후 신고 합계를 다시 계산한다.
+    end note
+  end
+
+  join -> fund : [이벤트] 신고된 송금액 합계가 갱신되었다 (합계 다시 계산)\n[데이터] 신고 합계
+end
+
+note over join, fund : 다음 흐름(06): 목표 도달 또는 마감 시각이면 모으기 끝
+
+@enduml

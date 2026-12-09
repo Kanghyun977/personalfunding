@@ -1,0 +1,35 @@
+@startuml
+!theme mono
+title 06. 모으기 끝내기 (④ 모으기 끝)
+
+actor "생일 주인공" as host
+actor "친구" as friend
+participant "참여업무" as join
+participant "펀딩업무" as fund
+
+join -> fund : [이벤트] 신고된 송금액 합계가 갱신되었다\n[데이터] 신고 합계
+
+alt 신고 합계가 목표에 도달하면
+  fund -> fund : [이벤트] 신고된 송금액 합계가 목표 금액에 도달했다\n[데이터] 신고 합계, 목표 금액
+  fund --> host : [이벤트] 펀딩이 종료되었다\n[데이터] 펀딩 결과
+else 목표 미달로 마감되면
+  fund -> fund : [이벤트] 펀딩 마감 시각이 되었다\n[데이터] 마감 시각
+  note right
+    [논의 필요] 마감일을 둔다.
+    마감 기간과 설정 방식은 미정.
+  end note
+  fund --> host : [이벤트] 펀딩이 종료되었다\n[데이터] 펀딩 결과, 부족 금액 처리 기준
+else 목표 미달·마감 전이면
+  fund --> friend : 추가 참여 (05. 펀딩 초대를 확인한다로 이어짐)\n[데이터] 신고 합계
+end
+
+note over fund
+  [정책/규칙] 진행 중인 펀딩의 신고 합계가 목표에 도달하면 자동 종료한다.
+  목표 미달로 마감되면 종료하고 사전에 정한 부족 금액 처리 기준을 적용한다.
+end note
+note over fund
+  [논의 필요] 목표 달성으로 자동 종료된 뒤 정정으로 목표에 미달할 때,
+  종료 유지 또는 마감 전 재개 여부는 미정.
+end note
+
+@enduml

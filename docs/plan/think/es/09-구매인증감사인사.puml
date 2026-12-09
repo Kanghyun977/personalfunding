@@ -1,0 +1,17 @@
+@startuml
+!theme mono
+title 09. 구매 인증·감사 인사 (⑤ 받기·마무리 · 주인공)
+
+actor "생일 주인공" as host
+participant "공유업무" as share
+actor "친구" as friend
+
+note over host : [이벤트] 선물이 구매되었다 (서비스 밖)
+
+host -> share : [커맨드] 구매 인증 사진을 공유한다\n[데이터] 인증 사진
+share --> host : [이벤트] 산 물건 인증 사진이 공유되었다\n[데이터] 인증 사진
+
+host -> share : [커맨드] 친구들에게 감사 인사를 보낸다\n[데이터] 감사 인사
+share -> friend : [이벤트] 감사 인사가 친구들에게 전달되었다\n[데이터] 감사 인사
+
+@enduml

@@ -1,0 +1,282 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1453" viewBox="0 0 1920 1453" font-family="Pretendard, 'Malgun Gothic', '맑은 고딕', sans-serif">
+<rect width="1920" height="1453" fill="#FFFFFF"/>
+<text x="30.0" y="52.0" font-size="30" font-weight="bold" fill="#1E2A5C" text-anchor="start">고객 여정 맵 (유저저니맵): 친구 모임의 생일 주인공</text>
+<text x="30.0" y="82.0" font-size="15" font-weight="normal" fill="#7C8598" text-anchor="start">지금 사람들이 쓰는 방식(단톡방, 카카오 선물하기, 송금)으로 생일 선물을 받는 경험. 근거: 팀이 직접 한 실제 인터뷰 2건(응답자 A, B)</text>
+<rect x="30" y="105" width="1860" height="90" rx="12" fill="#EEF3FA" stroke="#D9E0EC"/>
+<rect x="30" y="105" width="150" height="90" rx="12" fill="#1E2A5C"/>
+<rect x="168" y="105" width="12" height="90" fill="#1E2A5C"/>
+<text x="105.0" y="156.0" font-size="17" font-weight="bold" fill="#FFFFFF" text-anchor="middle">페르소나</text>
+<text x="200.0" y="131.0" font-size="17" font-weight="bold" fill="#1E2A5C" text-anchor="start">윤서진(가명) · 28세 여성 · 취업 준비생(교육 과정 수강), 경기도 수원에서 부모님과 함께 삶</text>
+<text x="200.0" y="155.0" font-size="15" font-weight="normal" fill="#2B3242" text-anchor="start">목표: 부탁하는 부담 없이, 정말 원하는 선물을 지인들로부터 받기 (해석)</text>
+<text x="200.0" y="177.0" font-size="15" font-weight="normal" fill="#2B3242" text-anchor="start">좌절 요소: 따로 받은 작은 선물은 원치 않거나 겹침(비타민, 핸드크림, 22개 중 2 ~ 3개 겹침) / "펀딩해 줄 수 있냐"는 말은 꺼내기 부담 / 받은 뒤 감사 인사를 여러 곳에 돌려야 함</text>
+<rect x="30" y="213" width="150" height="46" fill="#1E2A5C"/>
+<text x="105.0" y="242.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">고객경험 단계</text>
+<path d="M190.0,213 h269.3 l14,23.0 l-14,23.0 h-269.3 l0,-23.0 z" fill="#2E74C6"/>
+<text x="331.7" y="242.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">1. 선물 이야기 시작</text>
+<path d="M473.3,213 h269.3 l14,23.0 l-14,23.0 h-269.3 l14,-23.0 z" fill="#2E74C6"/>
+<text x="615.0" y="242.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">2. 갖고 싶은 것·예산 정하기</text>
+<path d="M756.7,213 h269.3 l14,23.0 l-14,23.0 h-269.3 l14,-23.0 z" fill="#2E74C6"/>
+<text x="898.3" y="242.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">3. 후보 공유하기</text>
+<path d="M1040.0,213 h269.3 l14,23.0 l-14,23.0 h-269.3 l14,-23.0 z" fill="#2E74C6"/>
+<text x="1181.7" y="242.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">4. 친구들의 선택·돈 모으기</text>
+<path d="M1323.3,213 h269.3 l14,23.0 l-14,23.0 h-269.3 l14,-23.0 z" fill="#2E74C6"/>
+<text x="1465.0" y="242.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">5. 선물 받기</text>
+<path d="M1606.7,213 h269.3 l14,23.0 l-14,23.0 h-269.3 l14,-23.0 z" fill="#2E74C6"/>
+<text x="1748.3" y="242.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">6. 받은 후</text>
+<rect x="30" y="267" width="150" height="182" rx="6" fill="#5B9BD5"/>
+<text x="105.0" y="363.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">행동</text>
+<rect x="192.0" y="267" width="277.3" height="182" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="203.0" y="291.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 생일 일주일 전, 단톡방에서 생일 </text>
+<text x="203.0" y="311.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   파티 이야기를 하다 친구가 "갖고 </text>
+<text x="203.0" y="331.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   싶은 거 있냐?"고 물음</text>
+<text x="203.0" y="351.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 먼저 묻는 친구는 해마다 다른 사람</text>
+<text x="203.0" y="371.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   임. 아무도 묻지 않은 생일은 없었</text>
+<text x="203.0" y="391.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   음</text>
+<text x="203.0" y="411.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 덜 친한 사이는 묻지 않고 카카오톡</text>
+<text x="203.0" y="431.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">    생일 알림·위시를 보고 각자 보냄</text>
+<rect x="475.3" y="267" width="277.3" height="182" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="486.3" y="291.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 갖고 싶던 에어팟 프로를 친구들(본</text>
+<text x="486.3" y="311.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   인 포함 6명)에게 사 달라고 말함. </text>
+<text x="486.3" y="331.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   애플 공식 누리집에서 봄</text>
+<text x="486.3" y="351.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 비싸면 "내가 어느 정도 보탤게, 나</text>
+<text x="486.3" y="371.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   머지는 너희가"라고 함</text>
+<text x="486.3" y="391.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 예산은 먼저 듣지도, 묻지도 않음. </text>
+<text x="486.3" y="411.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   해마다 비슷한 금액이라 서로 앎</text>
+<rect x="758.7" y="267" width="277.3" height="182" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="769.7" y="291.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 친한 모임에는 단톡방에서 갖고 싶</text>
+<text x="769.7" y="311.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   은 것을 말로 알림</text>
+<text x="769.7" y="331.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 위시에 2 ~ 5만 원짜리 5개를 색·모</text>
+<text x="769.7" y="351.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   델까지 담아 둠</text>
+<text x="769.7" y="371.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 위시로 받는 덜 친한 친구 몫은 가</text>
+<text x="769.7" y="391.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   격대를 제한해 고름</text>
+<rect x="1042.0" y="267" width="277.3" height="182" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="1053.0" y="291.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 친구들이 나를 뺀 단톡방을 따로 만</text>
+<text x="1053.0" y="311.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   들어 진행함</text>
+<text x="1053.0" y="331.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 무슨 선물인지는 알고 기다림. 진행</text>
+<text x="1053.0" y="351.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">    중 따로 묻지 않음. 누가 걷고 어</text>
+<text x="1053.0" y="371.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   떻게 모았는지는 모름</text>
+<text x="1053.0" y="391.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• (보태는 친구·총대일 때) 1년 5 ~ 6</text>
+<text x="1053.0" y="411.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   번 총대. 제품 값을 사람 수로 나눠</text>
+<text x="1053.0" y="431.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">    카카오페이로 받음</text>
+<rect x="1325.3" y="267" width="277.3" height="182" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="1336.3" y="291.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 모아 받은 선물은 생일 당일 ~ 일주</text>
+<text x="1336.3" y="311.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   일 사이 받음</text>
+<text x="1336.3" y="331.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 주소는 친한 친구에게만 알려 줌. </text>
+<text x="1336.3" y="351.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   선물하기·기프티콘은 내가 주소를 </text>
+<text x="1336.3" y="371.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   직접 넣음</text>
+<text x="1336.3" y="391.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 따로 받은 기프티콘·선물이 22개</text>
+<rect x="1608.7" y="267" width="277.3" height="182" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="1619.7" y="291.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• "잘 받았다, 고맙다" 카톡 인사. 선</text>
+<text x="1619.7" y="311.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   물 준 쪽에 따라 단톡방 또는 일대</text>
+<text x="1619.7" y="331.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   일 대화</text>
+<text x="1619.7" y="351.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 누가 얼마 보탰는지 알고 있음. 다</text>
+<text x="1619.7" y="371.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   음 친구 생일엔 비슷한 금액으로 돌</text>
+<text x="1619.7" y="391.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   려줌</text>
+<text x="1619.7" y="411.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 받고 싶었지만 못 받은 10만 원대 </text>
+<text x="1619.7" y="431.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   물건은 직접 삼</text>
+<rect x="30" y="455" width="150" height="82" rx="6" fill="#5B9BD5"/>
+<text x="105.0" y="491.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">생각</text>
+<text x="105.0" y="511.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">(속마음)</text>
+<rect x="192.0" y="455" width="277.3" height="82" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="203.0" y="479.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">"한도가 있으니까 그 안에서 갖고 싶은</text>
+<text x="203.0" y="499.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start"> 걸 골라야 하네"</text>
+<rect x="475.3" y="455" width="277.3" height="82" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="486.3" y="479.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">"이번엔 비싼 걸, 원하는 걸 가질 수 </text>
+<text x="486.3" y="499.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">있어서 좋다"</text>
+<rect x="758.7" y="455" width="277.3" height="82" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="769.7" y="479.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">"말 안 해도 갖고 싶은 걸 받으니 주</text>
+<text x="769.7" y="499.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">는 사람, 받는 사람 다 좋다"</text>
+<rect x="1042.0" y="455" width="277.3" height="82" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="1053.0" y="479.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">"이번 생일은 원하는 걸 가질 수 있겠</text>
+<text x="1053.0" y="499.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">다"</text>
+<rect x="1325.3" y="455" width="277.3" height="82" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="1336.3" y="479.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">"이미 있는 건데… 그래도 친구한테 말</text>
+<text x="1336.3" y="499.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">하긴 좀 그렇지" (해석, 받은 선물이 </text>
+<text x="1336.3" y="519.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">생각과 달라도 말하지 않은 행동에서)</text>
+<rect x="1608.7" y="455" width="277.3" height="82" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="1619.7" y="479.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">"고맙다. 이제 감사 인사 연락을 돌려</text>
+<text x="1619.7" y="499.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">야지"</text>
+<rect x="30" y="543" width="150" height="210" rx="6" fill="#5B9BD5"/>
+<text x="105.0" y="644.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">감정 곡선</text>
+<text x="105.0" y="664.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">(1 ~ 5점)</text>
+<rect x="192" y="543" width="1694.0" height="210" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<line x1="230" y1="723.0" x2="1870.0" y2="723.0" stroke="#D9E0EC" stroke-dasharray="4 4"/>
+<text x="216.0" y="728.0" font-size="13" font-weight="normal" fill="#7C8598" text-anchor="middle">1</text>
+<line x1="230" y1="685.5" x2="1870.0" y2="685.5" stroke="#D9E0EC" stroke-dasharray="4 4"/>
+<text x="216.0" y="690.5" font-size="13" font-weight="normal" fill="#7C8598" text-anchor="middle">2</text>
+<line x1="230" y1="648.0" x2="1870.0" y2="648.0" stroke="#D9E0EC" stroke-dasharray="0"/>
+<text x="216.0" y="653.0" font-size="13" font-weight="normal" fill="#7C8598" text-anchor="middle">3</text>
+<line x1="230" y1="610.5" x2="1870.0" y2="610.5" stroke="#D9E0EC" stroke-dasharray="4 4"/>
+<text x="216.0" y="615.5" font-size="13" font-weight="normal" fill="#7C8598" text-anchor="middle">4</text>
+<line x1="230" y1="573.0" x2="1870.0" y2="573.0" stroke="#D9E0EC" stroke-dasharray="4 4"/>
+<text x="216.0" y="578.0" font-size="13" font-weight="normal" fill="#7C8598" text-anchor="middle">5</text>
+<polyline points="331.7,648.0 615.0,648.0 898.3,610.5 1181.7,610.5 1465.0,610.5 1748.3,648.0" fill="none" stroke="#2E74C6" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="331.7" cy="648.0" r="11" fill="#FFFFFF" stroke="#8A5A00" stroke-width="4"/>
+<text x="331.7" y="628.0" font-size="16" font-weight="bold" fill="#8A5A00" text-anchor="middle">3.0</text>
+<circle cx="615.0" cy="648.0" r="11" fill="#FFFFFF" stroke="#8A5A00" stroke-width="4"/>
+<text x="615.0" y="628.0" font-size="16" font-weight="bold" fill="#8A5A00" text-anchor="middle">3.0</text>
+<circle cx="898.3" cy="610.5" r="11" fill="#FFFFFF" stroke="#2E6B45" stroke-width="4"/>
+<text x="898.3" y="590.5" font-size="16" font-weight="bold" fill="#2E6B45" text-anchor="middle">4.0</text>
+<circle cx="1181.7" cy="610.5" r="11" fill="#FFFFFF" stroke="#2E6B45" stroke-width="4"/>
+<text x="1181.7" y="590.5" font-size="16" font-weight="bold" fill="#2E6B45" text-anchor="middle">4.0</text>
+<circle cx="1465.0" cy="610.5" r="11" fill="#FFFFFF" stroke="#2E6B45" stroke-width="4"/>
+<text x="1465.0" y="590.5" font-size="16" font-weight="bold" fill="#2E6B45" text-anchor="middle">4.0</text>
+<circle cx="1748.3" cy="648.0" r="11" fill="#FFFFFF" stroke="#8A5A00" stroke-width="4"/>
+<text x="1748.3" y="628.0" font-size="16" font-weight="bold" fill="#8A5A00" text-anchor="middle">3.0</text>
+<rect x="30" y="759" width="150" height="82" rx="6" fill="#5B9BD5"/>
+<text x="105.0" y="795.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Biz 중요도</text>
+<text x="105.0" y="815.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">(사업 중요도)</text>
+<rect x="192.0" y="759" width="277.3" height="82" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="203.0" y="783.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">★★★☆☆</text>
+<text x="203.0" y="803.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">원하는 선물을 알릴 계기. 묻는 일은 이</text>
+<text x="203.0" y="823.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">미 잘 됨</text>
+<rect x="475.3" y="759" width="277.3" height="82" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="486.3" y="783.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">★★★★★</text>
+<text x="486.3" y="803.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">예산을 넘는 원하는 선물 받기(문제 1)</text>
+<text x="486.3" y="823.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">'내 몫+친구 몫'은 솔루션 후보</text>
+<rect x="758.7" y="759" width="277.3" height="82" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="769.7" y="783.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">★★★★★</text>
+<text x="769.7" y="803.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">원하는 선물을 알리는 부담을 푸는 첫</text>
+<text x="769.7" y="823.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start"> 관문(문제 3과 연결)</text>
+<rect x="1042.0" y="759" width="277.3" height="82" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="1053.0" y="783.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">★★★☆☆</text>
+<text x="1053.0" y="803.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">함께 선물을 준비하는 단계, 불편은</text>
+<text x="1053.0" y="823.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start"> 작음</text>
+<rect x="1325.3" y="759" width="277.3" height="82" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="1336.3" y="783.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">★★★☆☆</text>
+<text x="1336.3" y="803.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">원치 않는 선물 줄이기, 앞 단계의 결</text>
+<text x="1336.3" y="823.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">과</text>
+<rect x="1608.7" y="759" width="277.3" height="82" rx="6" fill="#FFFFFF" stroke="#D9E0EC"/>
+<text x="1619.7" y="783.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">★★☆☆☆</text>
+<text x="1619.7" y="803.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">인사 한 번에 전하기는 덧붙임 기능</text>
+<rect x="30" y="847" width="150" height="102" rx="6" fill="#5B9BD5"/>
+<text x="105.0" y="893.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">터치포인트</text>
+<text x="105.0" y="913.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">(만나는 곳)</text>
+<rect x="192.0" y="847" width="277.3" height="102" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="203.0" y="871.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 친구 단톡방(카카오톡)</text>
+<text x="203.0" y="891.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 카카오톡 생일 알림</text>
+<text x="203.0" y="911.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 카카오 선물하기 위시(덜 친한 사이</text>
+<text x="203.0" y="931.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   )</text>
+<rect x="475.3" y="847" width="277.3" height="102" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="486.3" y="871.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 친구 6명 단톡방</text>
+<text x="486.3" y="891.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 애플 공식 누리집(가격 확인)</text>
+<text x="486.3" y="911.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 인스타그램 저장 목록</text>
+<rect x="758.7" y="847" width="277.3" height="102" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="769.7" y="871.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 카카오 선물하기 위시</text>
+<text x="769.7" y="891.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 친구 단톡방</text>
+<rect x="1042.0" y="847" width="277.3" height="102" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="1053.0" y="871.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 나를 뺀 친구들 단톡방(나는 못 봄)</text>
+<text x="1053.0" y="891.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 카카오페이 송금(한 사람에게 모아 </text>
+<text x="1053.0" y="911.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">   보냄)</text>
+<rect x="1325.3" y="847" width="277.3" height="102" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="1336.3" y="871.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 택배(카카오 선물하기 배송 상품)</text>
+<text x="1336.3" y="891.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 기프티콘</text>
+<rect x="1608.7" y="847" width="277.3" height="102" rx="6" fill="#F5F8FC" stroke="#D9E0EC"/>
+<text x="1619.7" y="871.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 친구 단톡방, 일대일 대화</text>
+<text x="1619.7" y="891.0" font-size="14" font-weight="normal" fill="#2B3242" text-anchor="start">• 직접 사는 곳(10만 원대 물건)</text>
+<rect x="30" y="955" width="150" height="142" rx="6" fill="#5B9BD5"/>
+<text x="105.0" y="1021.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">불편한 점</text>
+<text x="105.0" y="1041.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">(Pain Points)</text>
+<rect x="192.0" y="955" width="277.3" height="142" rx="6" fill="#FFF2CC" stroke="#D9E0EC"/>
+<text x="203.0" y="979.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 1인당 한도가 있어 그 안에서 갖고 </text>
+<text x="203.0" y="999.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   싶은 것을 억지로 골라야 해 곤란함</text>
+<text x="203.0" y="1019.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 묻는 사람이 누구냐에 따라 편하기</text>
+<text x="203.0" y="1039.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   도, 아니기도 함</text>
+<rect x="475.3" y="955" width="277.3" height="142" rx="6" fill="#FFF2CC" stroke="#D9E0EC"/>
+<text x="486.3" y="979.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 각자 따로 받을 때는 원치 않는 선</text>
+<text x="486.3" y="999.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   물(비타민, 핸드크림, 입맛에 안 맞</text>
+<text x="486.3" y="1019.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   는 기프티콘)이 옴</text>
+<text x="486.3" y="1039.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 덜 친한 모임에서는 가격대 제한이 </text>
+<text x="486.3" y="1059.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   필요해 갖고 싶은 것을 마음껏 말하</text>
+<text x="486.3" y="1079.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   기 어려움 (해석)</text>
+<rect x="758.7" y="955" width="277.3" height="142" rx="6" fill="#FFF2CC" stroke="#D9E0EC"/>
+<text x="769.7" y="979.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 올릴 때 가장 신경 쓰이는 것은 가</text>
+<text x="769.7" y="999.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   격대</text>
+<text x="769.7" y="1019.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 위시 밖의 원치 않는 선물은 안 받</text>
+<text x="769.7" y="1039.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   기도 곤란함. 차라리 상품권이 나음</text>
+<text x="769.7" y="1059.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 올린 뒤 친구들 첫 반응은 잘 모름</text>
+<rect x="1042.0" y="955" width="277.3" height="142" rx="6" fill="#FFF2CC" stroke="#D9E0EC"/>
+<text x="1053.0" y="979.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 내가 고른 선물 말고 다른 선물은 </text>
+<text x="1053.0" y="999.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   뭘까 궁금함</text>
+<text x="1053.0" y="1019.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 총대일 때 가장 번거로운 일은 배송</text>
+<text x="1053.0" y="1039.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   일 맞추기</text>
+<rect x="1325.3" y="955" width="277.3" height="142" rx="6" fill="#FFF2CC" stroke="#D9E0EC"/>
+<text x="1336.3" y="979.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 따로 받은 22개 중 2 ~ 3개가 겹치</text>
+<text x="1336.3" y="999.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   거나 이미 가진 것</text>
+<text x="1336.3" y="1019.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 생각과 다른 선물을 받아도 친구에</text>
+<text x="1336.3" y="1039.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   게 말하지 않음</text>
+<text x="1336.3" y="1059.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 안 쓰는 선물(약한 안마기)은 그대</text>
+<text x="1336.3" y="1079.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   로 두고, 교환권은 현금으로 바꿈</text>
+<rect x="1608.7" y="955" width="277.3" height="142" rx="6" fill="#FFF2CC" stroke="#D9E0EC"/>
+<text x="1619.7" y="979.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 감사 인사를 단톡방과 일대일 대화</text>
+<text x="1619.7" y="999.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   로 여러 번 돌려야 함</text>
+<text x="1619.7" y="1019.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 같은 금액 답례(불편인지는 미확인)</text>
+<text x="1619.7" y="1039.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">• 정말 갖고 싶던 것은 결국 내 돈으</text>
+<text x="1619.7" y="1059.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   로 삼(A 10만 원대, B 30만 원 가</text>
+<text x="1619.7" y="1079.0" font-size="14" font-weight="normal" fill="#8A5A00" text-anchor="start">   방)</text>
+<rect x="30" y="1103" width="150" height="142" rx="6" fill="#5B9BD5"/>
+<text x="105.0" y="1169.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">좋았던 점</text>
+<text x="105.0" y="1189.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">(Gain Points)</text>
+<rect x="192.0" y="1103" width="277.3" height="142" rx="6" fill="#E8F3EC" stroke="#D9E0EC"/>
+<text x="203.0" y="1127.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 내가 먼저 꺼내지 않아도 친구가 물</text>
+<text x="203.0" y="1147.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   어 줌</text>
+<text x="203.0" y="1167.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 챙겨 주는 마음 자체가 보살핌 받는</text>
+<text x="203.0" y="1187.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">    느낌이라 기분 좋음</text>
+<rect x="475.3" y="1103" width="277.3" height="142" rx="6" fill="#E8F3EC" stroke="#D9E0EC"/>
+<text x="486.3" y="1127.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 비싼 것, 원하는 것을 가질 수 있어</text>
+<text x="486.3" y="1147.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">    좋음. 이 경우엔 아쉬운 점 없음</text>
+<text x="486.3" y="1167.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 친구가 사 달라는 물건이 분명하면 </text>
+<text x="486.3" y="1187.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   보태는 쪽도 금액을 정하기 쉬움 (</text>
+<text x="486.3" y="1207.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   해석)</text>
+<rect x="758.7" y="1103" width="277.3" height="142" rx="6" fill="#E8F3EC" stroke="#D9E0EC"/>
+<text x="769.7" y="1127.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 필요한 것을 올리면 친구들이 보고 </text>
+<text x="769.7" y="1147.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   선물해 줌</text>
+<text x="769.7" y="1167.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 위시는 잘 쓰고 있어 담아 두기만 </text>
+<text x="769.7" y="1187.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   하면 됨</text>
+<rect x="1042.0" y="1103" width="277.3" height="142" rx="6" fill="#E8F3EC" stroke="#D9E0EC"/>
+<text x="1053.0" y="1127.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 어릴 땐 모르는 게, 나이 드니 미리</text>
+<text x="1053.0" y="1147.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">    아는 게 더 좋음</text>
+<text x="1053.0" y="1167.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 돈은 각자 한 사람에게 보내고 그 </text>
+<text x="1053.0" y="1187.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   사람이 한 번에 결제해 간단함</text>
+<text x="1053.0" y="1207.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 안 낸 친구는 카카오페이 기능으로 </text>
+<text x="1053.0" y="1227.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   해결함</text>
+<rect x="1325.3" y="1103" width="277.3" height="142" rx="6" fill="#E8F3EC" stroke="#D9E0EC"/>
+<text x="1336.3" y="1127.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 받은 선물의 색·모델이 생각과 달랐</text>
+<text x="1336.3" y="1147.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   던 적 없음</text>
+<text x="1336.3" y="1167.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 소모품(사탕, 핸드크림)은 금방 다 </text>
+<text x="1336.3" y="1187.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   씀</text>
+<rect x="1608.7" y="1103" width="277.3" height="142" rx="6" fill="#E8F3EC" stroke="#D9E0EC"/>
+<text x="1619.7" y="1127.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 고마운 마음이 큼. 기한이 지나 못 </text>
+<text x="1619.7" y="1147.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   쓴 기프티콘은 없음</text>
+<text x="1619.7" y="1167.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">• 보탠 쪽일 땐 내 돈이 어떻게 쓰였</text>
+<text x="1619.7" y="1187.0" font-size="14" font-weight="normal" fill="#2E6B45" text-anchor="start">   는지 안 궁금하고 아쉬운 일도 없음</text>
+<rect x="30" y="1251" width="150" height="82" rx="6" fill="#5B9BD5"/>
+<text x="105.0" y="1287.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">기회</text>
+<text x="105.0" y="1307.0" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">(개선할 곳)</text>
+<rect x="192.0" y="1251" width="277.3" height="82" rx="6" fill="#EEF3FA" stroke="#D9E0EC"/>
+<text x="203.0" y="1275.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">친구가 물어 준 순간, 한도에 묶이지 </text>
+<text x="203.0" y="1295.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">않고 정말 갖고 싶은 것을 답할 수 있</text>
+<text x="203.0" y="1315.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">게 하기 (해석)</text>
+<rect x="475.3" y="1251" width="277.3" height="82" rx="6" fill="#EEF3FA" stroke="#D9E0EC"/>
+<text x="486.3" y="1275.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">예산을 넘는 원하는 선물도 받을 수 있</text>
+<text x="486.3" y="1295.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">기 ('내 몫+친구 몫'은 초기 솔</text>
+<text x="486.3" y="1315.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">루션 후보, 검증 전) (해석)</text>
+<rect x="758.7" y="1251" width="277.3" height="82" rx="6" fill="#EEF3FA" stroke="#D9E0EC"/>
+<text x="769.7" y="1275.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">위시처럼 '담아 두고 알리는' 쉬운 방</text>
+<text x="769.7" y="1295.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">식을 비싼 하나에도 쓰게 하기 (해석)</text>
+<rect x="1042.0" y="1251" width="277.3" height="82" rx="6" fill="#EEF3FA" stroke="#D9E0EC"/>
+<text x="1053.0" y="1275.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">주인공은 무엇으로 정해졌는지만 알고,</text>
+<text x="1053.0" y="1295.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start"> 총대는 배송일 맞추기 수고를 덜기 (</text>
+<text x="1053.0" y="1315.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">해석)</text>
+<rect x="1325.3" y="1251" width="277.3" height="82" rx="6" fill="#EEF3FA" stroke="#D9E0EC"/>
+<text x="1336.3" y="1275.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">원치 않거나 겹치는 선물 줄이기 ('하</text>
+<text x="1336.3" y="1295.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">나로 모으기'는 초기 솔루션 후보)</text>
+<text x="1336.3" y="1315.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">(해석)</text>
+<rect x="1608.7" y="1251" width="277.3" height="82" rx="6" fill="#EEF3FA" stroke="#D9E0EC"/>
+<text x="1619.7" y="1275.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">고마움을 보태 준 친구 모두에게 한 번</text>
+<text x="1619.7" y="1295.0" font-size="14" font-weight="bold" fill="#1E2A5C" text-anchor="start">에 전하기 (해석)</text>
+<text x="30.0" y="1361.0" font-size="14" font-weight="normal" fill="#7C8598" text-anchor="start">점 색: 초록 = 가장 높은 점수(4점), 갈색 = 가장 낮은 점수(3점)</text>
+<text x="30.0" y="1383.0" font-size="14" font-weight="normal" fill="#7C8598" text-anchor="start">Biz 중요도: 우리 서비스가 이 단계의 불편을 풀 때 얻는 사업 가치(별 5개가 가장 높음). 팀 판단 값이며 고객이 매긴 점수가 아님</text>
+<text x="30.0" y="1405.0" font-size="14" font-weight="normal" fill="#7C8598" text-anchor="start">감정 점수: 실제 응답자 A가 단계마다 직접 매긴 느낌 점수(1 매우 불편 ~ 5 매우 편함)</text>
+<text x="30.0" y="1427.0" font-size="14" font-weight="normal" fill="#7C8598" text-anchor="start">근거 표시와 자세한 설명은 유저저니맵_이소연.md, 유저저니맵_이소연.xlsx 참고</text>
+</svg>
