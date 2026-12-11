@@ -1,0 +1,91 @@
+graph TB
+    %% wishmoa 논리 아키텍처 - Context Map (v0.1 시범 운영판)
+    %% 실선: 동기 HTTP 호출 / 점선: 서비스 서버를 거치지 않는 흐름 또는 주기 트리거
+    %% 결제 / 정산 / 돈 보관 구성요소 없음. AI 서비스 없음 (v0.1 범위 밖)
+
+    subgraph ClientLayer["Client Layer"]
+        Web["웹 앱 - 모바일 웹<br/>• 주인공: 카카오로 시작하기<br/>• 친구: 초대 링크, 가입 없음<br/>• 카카오톡 안 브라우저 대상"]
+    end
+
+    subgraph EdgeLayer["Edge Layer"]
+        CDN["정적 자원 제공<br/>Static Content Hosting<br/>• 웹 앱 파일<br/>• 처리된 사진"]
+        Gateway["API Gateway<br/>• Routing<br/>• 주인공 토큰 검증<br/>• Rate Limiting"]
+    end
+
+    subgraph ServiceLayer["Service Layer - Compute Resource Consolidation"]
+        MemberSvc["member<br/>• 카카오 로그인 위임<br/>• 자체 토큰 발급<br/>• 탈퇴"]
+        FundingSvc["funding<br/>• 펀딩 모듈: 열기 / 종료 / 멈춤<br/>• 참여 모듈: 보냈어요 / 합계 / 정정<br/>• 수취정보 모듈: 암호화 / 삭제"]
+        ShareSvc["share<br/>• 사진 숨은 정보 제거 / 크기 줄임<br/>• 공유 카드 미리보기 메타<br/>• 마무리 카드"]
+    end
+
+    subgraph SupportLayer["Support"]
+        Scheduler["주기 작업 트리거<br/>Scheduler Agent Supervisor<br/>• 5분 간격, 단일 트리거"]
+        Config["설정 / 비밀값 저장소<br/>External Configuration Store"]
+    end
+
+    subgraph DataLayer["Data Layer"]
+        DB[("관계형 DB 1개<br/>member / funding / share 스키마")]
+        ObjStore[("객체 저장소<br/>처리된 사진")]
+        KMS["키 관리<br/>받을 곳 암호화"]
+    end
+
+    subgraph ExternalLayer["External Systems"]
+        KakaoLogin["카카오 로그인<br/>OAuth"]
+        KakaoShare["카카오톡 공유 SDK"]
+        PayApp["친구의 송금 앱<br/>서비스 밖"]
+        Preview["링크 미리보기 수집기<br/>카카오톡 등"]
+    end
+
+    %% Client to Gateway (단일 연결)
+    Web -->|HTTPS| Gateway
+    Web -.->|"정적 파일 / 사진 읽기"| CDN
+
+    %% Gateway to Services (동기)
+    Gateway -->|"로그인 / 탈퇴"| MemberSvc
+    Gateway -->|"펀딩 / 참여 / 받을 곳"| FundingSvc
+    Gateway -->|"사진 / 카드"| ShareSvc
+
+    %% 서비스 간 동기 호출 2가지 (내부망, 게이트웨이 미경유)
+    MemberSvc -->|"[S1] 진행 중 펀딩 조회 / 탈퇴 삭제 요청<br/>동기, 멱등, Retry"| FundingSvc
+    ShareSvc -->|"[S2] 펀딩 공개 요약 / 상태 조회<br/>동기, 2초 제한, Retry 1회"| FundingSvc
+
+    %% 주기 작업
+    Scheduler -.->|"마감 종료 / 받을 곳 삭제 / 보관 기간 삭제"| FundingSvc
+    Scheduler -.->|"탈퇴 삭제 재요청"| MemberSvc
+    Scheduler -.->|"보관 기간 지난 사진 삭제"| ShareSvc
+
+    %% 데이터 접근 (서비스별 스키마만)
+    MemberSvc --> DB
+    FundingSvc --> DB
+    ShareSvc --> DB
+    ShareSvc -->|"처리 뒤 저장"| ObjStore
+    ObjStore -.-> CDN
+    FundingSvc -->|"받을 곳 암복호화"| KMS
+    MemberSvc -.-> Config
+    FundingSvc -.-> Config
+    ShareSvc -.-> Config
+
+    %% 외부 시스템
+    MemberSvc -->|"토큰 교환 + Retry"| KakaoLogin
+    Web -.->|"초대 / 마무리 카드 공유"| KakaoShare
+    Web -.->|"보태기: 직접 송금, 서비스 미경유"| PayApp
+    Preview -->|"공유 카드 메타 조회"| Gateway
+
+    %% Styling
+    classDef client fill:#BFDBFE,stroke:#3B82F6,stroke-width:2px
+    classDef edge fill:#2E86AB,stroke:#1E3A8A,stroke-width:2px,color:#fff
+    classDef member fill:#4ECDC4,stroke:#14B8A6,stroke-width:2px
+    classDef funding fill:#F18F01,stroke:#F97316,stroke-width:2px
+    classDef share fill:#8B5CF6,stroke:#7C3AED,stroke-width:2px,color:#fff
+    classDef support fill:#FDE68A,stroke:#D97706,stroke-width:2px
+    classDef data fill:#F59E0B,stroke:#F97316,stroke-width:2px
+    classDef external fill:#E5E7EB,stroke:#9CA3AF,stroke-width:2px
+
+    class Web client
+    class CDN,Gateway edge
+    class MemberSvc member
+    class FundingSvc funding
+    class ShareSvc share
+    class Scheduler,Config support
+    class DB,ObjStore,KMS data
+    class KakaoLogin,KakaoShare,PayApp,Preview external
