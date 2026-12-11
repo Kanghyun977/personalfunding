@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>13 마무리 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="proto-sync.js"></script>
+</head>
+<body>
+<div class="app">
+  <app-header title="마무리" back="11-내펀딩.html"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <img src="images/img-13-closing.png" alt="" data-desc="선물 상자를 열어 기뻐하는 그림" class="scene-img">
+      <h2 class="title1 mt-l" id="title">받기를 마무리했어요</h2>
+      <p class="body2 mt-xs" id="deleted">계좌 정보를 지웠어요.</p>
+      <div class="card mt-l">
+        <p class="title3" id="total-line"></p>
+        <p class="sub mt-xs" id="rule-line"></p>
+        <p class="sub mt-s">친구 화면에는 "돌려받을 일이 있으면 주인공에게 직접 말해 주세요"가 보여요.</p>
+      </div>
+      <p class="body2 mt-l">선물을 샀다면 친구들에게<br>고마움을 한 장으로 전해 보세요.</p>
+    </main>
+    <div class="bottom-bar">
+      <a class="btn-primary" id="card-btn" href="14-마무리카드만들기.html">마무리 카드 만들기</a>
+      <button type="button" class="btn-text" id="survey">짧은 설문 하기 <span aria-hidden="true">&nbsp;↗</span><span class="sr-only">(새 창으로 열림)</span></button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), f = s.funding;
+  if (!f || f.missing) { location.replace(P.p01); return; }
+  if (!f.received && !f.correctionExpired) { location.replace(P.p11); return; }
+  if (!f.received && f.correctionExpired) {
+    document.getElementById('title').textContent = '받기 기간이 끝났어요';
+    document.getElementById('deleted').textContent = '계좌 정보는 서비스가 자동으로 지웠어요.';
+  }
+  document.getElementById('total-line').textContent = '모인 금액 ' + B.won(B.total(f)) + ' · ' + B.percent(f) + '%';
+  document.getElementById('rule-line').textContent = B.resultRule(f);
+  if (f.closingShared) document.getElementById('card-btn').textContent = '마무리 카드 다시 보내기';
+  document.getElementById('survey').addEventListener('click', function () {
+    B.outside({
+      title: '짧은 설문 (새 창)',
+      html: '<p>서비스를 써 본 느낌을 묻는 설문지예요.</p><p class="sub mt-s">연락처는 설문지에서 고를 수 있는 항목이에요.</p>',
+      actions: [{ label: '설문 창 닫기' }]
+    });
+  });
+});
+</script>
+</body>
+</html>

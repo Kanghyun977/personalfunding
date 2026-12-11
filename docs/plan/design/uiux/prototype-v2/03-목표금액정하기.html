@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>03 목표 금액 정하기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="proto-sync.js"></script>
+</head>
+<body>
+<div class="app">
+  <app-header title="목표 금액" back="02-갖고싶은선물올리기.html" step="2"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="title1">얼마를 모을까요?</h2>
+      <div class="field">
+        <label for="target">목표 금액</label>
+        <div class="input-wrap"><input class="input money" id="target" inputmode="numeric" placeholder="300,000" aria-describedby="target-help target-err"><span class="unit" aria-hidden="true">원</span></div>
+        <p class="error-msg" id="target-err" role="alert"></p>
+        <p class="help" id="target-help">선물 가격이 미리 채워져 있어요.<br>배송비 등을 더해도 괜찮아요.</p>
+      </div>
+      <div class="info-box mt-l"><span class="ico" aria-hidden="true">!</span><p>5만 원 이상, 100만 원까지 열 수 있어요 (시범 운영)</p></div>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="next">다음</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, review = B.qs('from') === 'review';
+  var input = document.getElementById('target'), err = document.getElementById('target-err'), next = document.getElementById('next');
+  if (review) { next.textContent = '확인으로 돌아가기'; document.getElementById('hdr-back').href = B.PAGES.p09; }
+  var d = B.Store.get().draft;
+  var v0 = d.target || d.price || 0;
+  input.value = v0 ? v0.toLocaleString('ko-KR') : '';
+
+  function check(v) {
+    var msg = '';
+    if (!v) msg = '목표 금액을 써 주세요';
+    else if (v < B.CONFIG.minTarget) msg = '목표 금액은 5만 원 이상이어야 열 수 있어요';
+    else if (v > B.CONFIG.maxTarget) msg = '시범 운영 중에는 100만 원까지 열 수 있어요';
+    return msg;
+  }
+  function show(v, live) {
+    var msg = check(v);
+    err.textContent = (live && !v) ? '' : msg;
+    input.setAttribute('aria-invalid', err.textContent ? 'true' : 'false');
+    next.setAttribute('aria-disabled', msg ? 'true' : 'false');
+    return !msg;
+  }
+  B.bindMoneyInput(input, function (v) {
+    B.Store.update(function (s) { s.draft.target = v; });
+    show(v, true);
+  });
+  show(B.parseMoney(input.value), true);
+  next.addEventListener('click', function () {
+    if (!show(B.parseMoney(input.value), false)) { input.focus(); return; }
+    B.Store.update(function (s) { s.draft.target = B.parseMoney(input.value); });
+    location.href = review ? B.PAGES.p09 : B.PAGES.p04;
+  });
+});
+</script>
+</body>
+</html>

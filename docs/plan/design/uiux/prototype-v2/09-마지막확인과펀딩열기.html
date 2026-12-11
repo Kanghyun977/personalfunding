@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>09 마지막 확인과 펀딩 열기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="proto-sync.js"></script>
+<style>
+  .summary-row .v { font-size: var(--font-size-body2); line-height: 1.5; }
+  .summary-row .v .sub { display: block; }
+  .summary-row .btn-text { font-size: var(--font-size-caption); }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="마지막 확인" back="08-생일날짜마감시각.html" step="7"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="title1">이대로 열까요?</h2>
+      <dl class="summary-list" id="summary"></dl>
+      <div class="info-box mt-l"><span class="ico" aria-hidden="true">!</span><p>연 뒤에는 선물 정보 · 목표 금액을 고칠 수 없어요</p></div>
+      <label class="check mt-m"><input type="checkbox" id="agree" aria-describedby="agree-err"><span>고른 기준은 주인공이 직접 지켜요.<br>서비스는 돈을 맡지 않아요.</span></label>
+      <p class="error-msg" id="agree-err" role="alert"></p>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="open">펀딩 열기</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), d = s.draft;
+  var agree = document.getElementById('agree'), openBtn = document.getElementById('open'), agreeErr = document.getElementById('agree-err');
+  var rows = [
+    { k: '선물', page: P.p02, ok: d.giftName && d.price && (d.photo || d.mall),
+      v: B.esc(d.giftName) + '<span class="sub">' + (d.price ? B.won(d.price) : '') + (d.photo ? ' · 사진 1장' : (d.mall ? ' · 쇼핑몰 주소' : '')) + '</span>' },
+    { k: '목표', page: P.p03, ok: d.target >= B.CONFIG.minTarget && d.target <= B.CONFIG.maxTarget, v: d.target ? B.won(d.target) : '' },
+    { k: '인원', page: P.p04, ok: d.people >= 1 && d.target, v: d.people + '명' + (d.target ? ' · 1인 약 ' + B.manWon(B.portion(d.target, d.people)) : '') },
+    { k: '받을 곳', page: d.recvType === 'account' ? P.p06 : P.p05,
+      ok: d.recvType === 'account' ? (d.bank && d.account && d.holder) : (d.link && d.linkConfirmed),
+      v: d.recvType === 'account' ? B.esc(d.bank) + ' 계좌번호' : '송금 앱 링크(확인함)' },
+    { k: '기준', page: P.p07, ok: d.shortRule && d.overRule,
+      v: (d.shortRule ? B.TEXT.shortShort[d.shortRule] : '') + '<span class="sub">' + (d.overRule ? B.TEXT.overShort[d.overRule] : '') + '</span>' },
+    { k: '마감', page: P.p08, ok: d.birthday && d.deadline, v: d.deadline ? B.fmtNight(d.deadline) : '' }
+  ];
+  var missing = rows.filter(function (r) { return !r.ok; });
+  document.getElementById('summary').innerHTML = rows.map(function (r) {
+    return '<div class="summary-row"><dt class="k">' + r.k + '</dt><dd class="v">' +
+      (r.ok ? r.v : '<span class="missing">비어 있어요</span>') + '</dd>' +
+      '<dd><a class="btn-text" href="' + r.page + '?from=review">' + (r.ok ? '고치기' : '채우러 가기') +
+      '<span class="sr-only"> (' + r.k + ')</span></a></dd></div>';
+  }).join('');
+
+  function state() { openBtn.setAttribute('aria-disabled', (agree.checked && !missing.length) ? 'false' : 'true'); }
+  agree.addEventListener('change', function () { agreeErr.textContent = ''; state(); });
+  state();
+
+  openBtn.addEventListener('click', function () {
+    if (openBtn.disabled) return;
+    if (missing.length) { agreeErr.textContent = '비어 있는 내용을 먼저 채워 주세요'; document.querySelector('.missing').scrollIntoView({ block: 'center' }); return; }
+    if (!agree.checked) { agreeErr.textContent = '확인에 체크해 주세요'; agree.focus(); return; }
+    var cur = B.Store.get();
+    if (cur.funding && !cur.funding.missing && !B.isEnded(cur.funding)) {
+      B.modal({ title: '이미 진행 중인 펀딩이 있어요', desc: '진행 중인 펀딩은 한 번에 1건만 열 수 있어요.', cancel: '닫기', ok: '내 펀딩 보기' })
+        .then(function (go) { if (go) location.href = P.p11; });
+      return;
+    }
+    if (cur.flags.openedThisYear || (cur.funding && !cur.funding.missing)) {
+      B.modal({ title: '생일 펀딩은 1년에 1번 열 수 있어요', ok: '확인' });
+      return;
+    }
+    B.busy(openBtn, '여는 중');
+    setTimeout(function () {
+      B.Store.update(function (st) {
+        var f = {};
+        Object.keys(st.draft).forEach(function (k) { f[k] = st.draft[k]; });
+        f.status = 'open'; f.paused = false; f.missing = false; f.peopleFull = false; f.reports = [];
+        f.inviteMsg = 0; f.closingMsg = 0; f.closingShared = false; f.received = false;
+        f.correctionExpired = false; f.accountDeleted = false; f.endedAt = null;
+        st.funding = f; st.friend = { amount: 0, nick: '', reported: false, pendingReturn: false, prevPercent: 0 };
+      });
+      location.href = P.p10;
+    }, 500);
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>15 초대 보기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="proto-sync.js"></script>
+<style>
+  .photo-box { margin-top: var(--spacing-m); }
+  .photo-box img, .photo-box .img-ph { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 12px; }
+  .mall-link { padding-left: 0; text-decoration: underline; }
+  .reported { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; width: 100%; border-radius: var(--radius-pill); background: var(--color-bg-soft); font-weight: 700; }
+  .reported .ok { color: var(--color-success); }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header brand></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h1 class="title1" id="host-title"></h1>
+      <div class="card photo-box" id="photo"></div>
+      <div class="mt-m">
+        <p class="title3" id="gift-name"></p>
+        <a class="btn-text mall-link hidden" id="mall" href="#">쇼핑몰에서 보기 <span aria-hidden="true">&nbsp;↗</span><span class="sr-only">(새 창으로 열림)</span></a>
+        <p class="sub" id="deadline"></p>
+      </div>
+      <progress-pill id="pill" style="display:block;margin-top:24px"></progress-pill>
+      <p class="body2 mt-l" id="rule"></p>
+      <p class="body2 mt-m" style="font-weight:600">못 보태도 괜찮아요. <span class="tag-draft sub">(시안)</span></p>
+    </main>
+    <div class="bottom-bar" id="bar">
+      <a class="btn-primary" id="join" href="16-보탤금액정하기.html">보태기</a>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), f = s.funding;
+  // 끝남 · 멈춤 · 없는 링크는 상태 안내로
+  if (!f || f.missing || f.paused || B.isEnded(f)) { location.replace(P.p20); return; }
+  // 송금 앱에 다녀온 뒤 같은 링크를 다시 열면 바로 "보냈어요" 알리기로 (같은 휴대폰)
+  if (s.friend.pendingReturn && !s.friend.reported) { location.replace(P.p18); return; }
+  var host = s.nickname;
+  document.getElementById('host-title').textContent = host + ' 님의 생일 선물';
+  document.getElementById('photo').innerHTML = f.photo
+    ? B.imgTag(f.photo, '선물 사진', '주인공이 올린 선물 사진: ' + B.esc(f.giftName))
+    : B.imgTag('images/img-10-share-default.png', '선물 기본 그림', '');
+  document.getElementById('gift-name').textContent = f.giftName;
+  if (f.mall) {
+    var m = document.getElementById('mall'); m.classList.remove('hidden');
+    m.addEventListener('click', function (e) {
+      e.preventDefault();
+      B.outside({ title: '쇼핑몰 (새 창)', html: '<p>주인공이 붙인 쇼핑몰 주소가 열려요.</p><p class="sub mt-s">' + B.esc(f.mall) + '</p>', actions: [{ label: '쇼핑몰 창 닫기' }] });
+    });
+  }
+  document.getElementById('deadline').textContent = B.fmtNight(f.deadline) + '까지';
+  document.getElementById('pill').render(f);
+  var shortTxt = f.shortRule === 'fill' ? '모자라면 ' + host + ' 님이 채워서 원래 선물을 사요' : '모자라면 모인 만큼에 맞는 선물로 바꿔요';
+  var overTxt = f.overRule === 'use' ? '남으면 선물에 같이 써요' : '남으면 ' + host + ' 님이 직접 돌려줘요';
+  document.getElementById('rule').textContent = shortTxt + ' · ' + overTxt;
+  if (s.friend.reported) {
+    document.getElementById('bar').innerHTML = '<p class="reported" role="status"><span class="ok" aria-hidden="true">✓</span>이미 \'보냈어요\'를 알렸어요</p>';
+  }
+});
+</script>
+</body>
+</html>

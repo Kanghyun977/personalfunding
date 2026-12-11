@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>17 보내기 전 확인 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="proto-sync.js"></script>
+<style>
+  .acct { margin-top: var(--spacing-l); }
+  .acct .num { font-size: var(--font-size-h2); font-weight: 700; }
+  .safety { display: flex; gap: 12px; align-items: center; margin-top: var(--spacing-l); }
+  .safety img, .safety .img-ph { width: 64px; height: 64px; min-height: 0; flex: none; font-size: 10px; padding: 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header title="보내기" back="16-보탤금액정하기.html"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <h2 class="title1" id="amount-line"></h2>
+      <div class="card acct hidden" id="acct">
+        <p class="num" id="acct-num"></p>
+        <p class="body2 mt-xs" id="acct-holder"></p>
+        <p class="sub">주인공이 직접 쓴 이름이에요</p>
+        <button type="button" class="btn-secondary mt-m" id="copy-acct">계좌번호 복사</button>
+      </div>
+      <div class="safety"><img src="images/img-17-safety-check.png" alt="" data-desc="이름 칸을 돋보기로 확인하는 그림"><p class="title3">보내기 전에 꼭 확인</p></div>
+      <div class="notice-box mt-s" role="note" aria-label="보내기 전에 꼭 확인">
+        <span class="ico" aria-hidden="true">!</span>
+        <ul>
+          <li>송금 앱에 나온 받는 분 이름이 생일 친구의 실제 이름과 같은지 확인하세요</li>
+          <li>평소와 다른 계좌이거나 이름이 다르면 보내기 전에 단톡방 · 전화로 본인에게 직접 물어보세요</li>
+          <li>주인공 통장에는 보낸 사람 이름과 금액이 찍혀요</li>
+        </ul>
+      </div>
+      <p class="body2 mt-l">돈은 서비스를 거치지 않고 주인공에게 바로 가요. 그래서 서비스가 돈을 돌려드릴 수 없어요.
+        <button type="button" class="btn-text" id="more">자세히</button></p>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="send"></button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, P = B.PAGES, s = B.Store.get(), f = s.funding;
+  function blocked(st) { var fd = st.funding; return !fd || fd.missing || fd.paused || B.isEnded(fd); }
+  if (blocked(s)) { location.replace(P.p20); return; }
+  if (f.peopleFull) { location.replace(P.p20 + '?type=E'); return; } // 받을 곳을 보이지 않음
+  if (!s.friend.amount) { location.replace(P.p16); return; }
+  var host = s.nickname;
+  document.querySelector('.topbar h1').textContent = host + ' 님에게 보내기';
+  document.getElementById('amount-line').innerHTML = B.won(s.friend.amount) + '을 주인공에게<br>직접 보내요';
+  var send = document.getElementById('send');
+  var isAccount = f.recvType === 'account';
+
+  // 누르는 순간 상태를 다시 확인 (그사이 끝났으면 상태 안내로)
+  function stillOpen() { if (blocked(B.Store.get())) { location.href = P.p20; return false; } return true; }
+
+  if (isAccount) {
+    document.getElementById('acct').classList.remove('hidden');
+    document.getElementById('acct-num').textContent = f.bank + ' ' + f.account;
+    document.getElementById('acct-holder').textContent = '받는 사람 ' + f.holder;
+    send.textContent = '보냈으면 알려 주세요';
+    document.getElementById('copy-acct').addEventListener('click', function () {
+      if (!stillOpen()) return;
+      B.copyText(f.account); B.toast('계좌번호를 복사했어요');
+    });
+    send.addEventListener('click', function () {
+      if (!stillOpen()) return;
+      location.href = P.p18;
+    });
+  } else {
+    send.innerHTML = '송금 앱으로 보내기 <span aria-hidden="true">↗</span><span class="sr-only">(송금 앱이 열려요)</span>';
+    send.addEventListener('click', function () {
+      if (!stillOpen()) return;
+      B.Store.update(function (st) { st.friend.pendingReturn = true; });
+      B.outside({
+        title: '송금 앱',
+        html: '<p>받는 분: <strong>' + B.esc(host) + '</strong> 님</p><p class="sub mt-s">금액은 직접 써요. 받는 분 이름을 꼭 확인하세요.</p>',
+        actions: [{ label: '보내고 서비스로 돌아가기', run: function () { location.href = P.p18; } }],
+        onClose: function () { location.href = P.p18; }
+      });
+    });
+  }
+  document.getElementById('more').addEventListener('click', function () {
+    B.modal({ title: '알아 두세요', desc: '돈은 주인공과 친구 사이에 직접 오가는 선물이며 서비스는 입금 · 구매 · 환불을 보증하지 않아요. (문구는 법률 자문 뒤 확정)', ok: '확인' });
+  });
+});
+</script>
+</body>
+</html>

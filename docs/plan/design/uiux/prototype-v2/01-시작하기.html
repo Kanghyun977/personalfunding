@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>01 시작하기 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="proto-sync.js"></script>
+<style>
+  .steps3 { margin-top: var(--spacing-l); display: flex; flex-direction: column; gap: 8px; }
+  .steps3 li { display: flex; gap: 10px; align-items: center; font-size: var(--font-size-body2); }
+  .steps3 .num { width: 28px; height: 28px; border-radius: 50%; background: var(--color-bg-soft); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+  .hero { margin: var(--spacing-m) 0 var(--spacing-l); }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header brand></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <div class="hero"><img src="images/img-01-hero-gift.png" alt="" data-desc="여러 손이 선물 상자를 함께 드는 그림" class="hero-img"></div>
+      <h1 class="title1">친구들과 함께 채우는<br>생일 위시리스트</h1>
+      <p class="sub mt-s">주는 마음은 가볍게, 받는 기쁨은 크게.</p>
+      <ol class="steps3" aria-label="이렇게 써요">
+        <li><span class="num" aria-hidden="true">1</span>갖고 싶은 선물을 올리고</li>
+        <li><span class="num" aria-hidden="true">2</span>단톡방에 알리면</li>
+        <li><span class="num" aria-hidden="true">3</span>친구들이 형편대로 보태요</li>
+      </ol>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="start-gift">선물 올리러 가기</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+// 로그인 뒤 소개 화면. 로그인 전이면 00 로그인으로 보냄
+if (!BDF.Store.get().login) location.replace(BDF.PAGES.p00);
+document.addEventListener('DOMContentLoaded', function () {
+  document.getElementById('start-gift').addEventListener('click', function () { location.href = BDF.PAGES.p02; });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>08 생일 날짜 · 마감 시각 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="proto-sync.js"></script>
+</head>
+<body>
+<div class="app">
+  <app-header title="생일 · 마감" back="07-모자랄때남을때정하기.html" step="6"></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <div class="field" style="margin-top:0">
+        <label for="birthday" class="title1" style="font-size:var(--font-size-h1)">생일이 언제예요?</label>
+        <input class="input" type="date" id="birthday" aria-describedby="bd-help bd-err">
+        <p class="help" id="bd-help">생일 30일 전부터 열 수 있어요.</p>
+        <p class="error-msg" id="bd-err" role="alert"></p>
+      </div>
+      <div class="field mt-xl">
+        <label for="deadline" class="title2">언제까지 모을까요?</label>
+        <select class="input" id="deadline" aria-describedby="dl-help dl-err" disabled></select>
+        <p class="help" id="dl-help">생일 전날 밤으로 맞춰 뒀어요.<br>바꿔도 괜찮아요.</p>
+        <p class="error-msg" id="dl-err" role="alert"></p>
+      </div>
+      <p class="sub mt-l">연 뒤에는 마감 시각을 바꿀 수 없어요.</p>
+    </main>
+    <div class="bottom-bar">
+      <button type="button" class="btn-primary" id="next">다음</button>
+    </div>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, review = B.qs('from') === 'review';
+  var bd = document.getElementById('birthday'), dl = document.getElementById('deadline'), next = document.getElementById('next');
+  var bdErr = document.getElementById('bd-err'), dlErr = document.getElementById('dl-err');
+  if (review) { next.textContent = '확인으로 돌아가기'; document.getElementById('hdr-back').href = B.PAGES.p09; }
+  var t = B.today0(), minD = B.toISO(B.addDays(t, 1)), maxD = B.toISO(B.addDays(t, 30));
+  bd.min = minD; bd.max = maxD;
+  var d = B.Store.get().draft;
+  bd.value = d.birthday || '';
+
+  function checkBirthday() {
+    var v = bd.value, msg = '';
+    if (!v) msg = '생일 날짜를 골라 주세요';
+    else if (v < minD) msg = '다가오는 생일 날짜를 넣어 주세요';
+    else if (v > maxD) msg = '생일 30일 전부터 열 수 있어요';
+    bdErr.textContent = msg; bd.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    return !msg;
+  }
+  function fillDeadline(keep) {
+    dl.innerHTML = '';
+    if (!checkBirthday()) { dl.disabled = true; return; }
+    var b = B.fromISO(bd.value), today = B.toISO(t);
+    for (var k = 1; k <= 7; k++) {
+      var day = B.toISO(B.addDays(b, -k));
+      if (day < today) break;
+      var o = document.createElement('option');
+      o.value = day; o.textContent = B.fmtNight(day) + (k === 1 ? ' (생일 전날)' : '');
+      dl.appendChild(o);
+    }
+    dl.disabled = !dl.options.length;
+    if (keep && Array.prototype.some.call(dl.options, function (o) { return o.value === keep; })) dl.value = keep;
+  }
+  function checkDeadline() {
+    var msg = '';
+    if (!dl.value || dl.value < B.toISO(t)) msg = '마감 시각은 지금보다 뒤로 정해 주세요';
+    dlErr.textContent = msg; dl.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    return !msg;
+  }
+  function save() { B.Store.update(function (s) { s.draft.birthday = bd.value; s.draft.deadline = dl.value; }); }
+  bd.addEventListener('change', function () { fillDeadline(); save(); dlErr.textContent = ''; });
+  dl.addEventListener('change', function () { save(); checkDeadline(); });
+  if (bd.value) fillDeadline(d.deadline);
+  next.addEventListener('click', function () {
+    if (!checkBirthday()) { bd.focus(); return; }
+    if (!checkDeadline()) { dl.focus(); return; }
+    save();
+    location.href = B.PAGES.p09;
+  });
+});
+</script>
+</body>
+</html>

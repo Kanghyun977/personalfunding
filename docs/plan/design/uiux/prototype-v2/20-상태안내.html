@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>20 상태 안내 - 생일 선물 펀딩(가칭)</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+<script src="supabase-config.js"></script>
+<script src="proto-sync.js"></script>
+<style>
+  .closing-card { position: relative; width: 100%; max-width: 335px; margin: var(--spacing-s) auto 0; aspect-ratio: 335 / 420; border-radius: var(--radius-card); overflow: hidden; box-shadow: var(--shadow-low); background: var(--color-bg-soft); }
+  .closing-card > img, .closing-card > .img-ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; border-radius: 0; }
+  .closing-card .txt { position: absolute; left: 24px; right: 24px; top: 58%; transform: translateY(-50%); background: #fff; border-radius: var(--radius-card); padding: var(--spacing-m); }
+</style>
+</head>
+<body>
+<div class="app">
+  <app-header brand></app-header>
+  <div class="screen">
+    <main role="main" id="main">
+      <div id="scene"></div>
+      <h1 class="title1 mt-l" id="title"></h1>
+      <p class="body2 mt-xs" id="desc"></p>
+      <div id="progress" class="mt-m"></div>
+      <div id="extra" class="mt-l"></div>
+    </main>
+  </div>
+  <app-footer></app-footer>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var B = BDF, s = B.Store.get(), f = s.funding;
+  var type = B.qs('type');
+  if (!type) {
+    if (!f || f.missing) type = 'D';
+    else if (f.paused) type = 'C';
+    else if (f.status === 'full') type = 'A';
+    else if (f.status === 'closed') type = 'B';
+    else type = 'D';
+  }
+  if ((type === 'A' || type === 'B') && !f) type = 'D';
+  var T = {
+    A: { img: 'images/img-20-full.png', d: '선물 상자 위로 꽃가루가 터지는 축하 그림', title: '이미 다 모였어요.', desc: '보내지 않아도 돼요.' },
+    B: { img: 'images/img-20-closed.png', d: '선물 상자 옆 탁상시계 그림', title: '마감됐어요', desc: '' },
+    C: { img: 'images/img-20-unavailable.png', d: '닫힌 선물 상자와 물음표 말풍선 그림', title: '지금은 볼 수 없는 펀딩이에요', desc: '' },
+    D: { img: 'images/img-20-unavailable.png', d: '닫힌 선물 상자와 물음표 말풍선 그림', title: '펀딩을 찾을 수 없어요', desc: '링크를 다시 확인해 주세요.' },
+    E: { img: 'images/img-20-unavailable.png', d: '닫힌 선물 상자와 물음표 말풍선 그림', title: '참여 인원이 다 찼어요', desc: '마음만으로도 고마워요. (시안)' }
+  }[type];
+  document.title = '20 상태 안내 - ' + T.title;
+  document.getElementById('scene').innerHTML = B.imgTag(T.img, T.d, '', 'scene-img');
+  document.getElementById('title').textContent = T.title;
+  document.getElementById('desc').textContent = T.desc;
+  var extra = document.getElementById('extra');
+  if (type === 'A' || type === 'B') {
+    var p = document.createElement('progress-pill');
+    document.getElementById('progress').appendChild(p);
+    p.render(f, { label: B.percent(f) + '% 모였어요 · ' + B.cheerCount(f) + '명이 축하했어요' });
+    extra.innerHTML = '<p class="body2">돌려받을 일이 있으면<br>주인공에게 직접 말해 주세요.</p>';
+    if (f.closingShared) {
+      extra.innerHTML += '<p class="title3 mt-l" id="cc-title">' + B.esc(s.nickname) + ' 님의 마무리 카드</p>' +
+        '<article class="closing-card" aria-labelledby="cc-title">' + B.imgTag('images/img-14-card-bg.png', '카드 배경', '') +
+        '<div class="txt"><p class="title3">' + B.esc(f.giftName) + '</p><p class="body2 mt-xs">' + B.TEXT.closingMsgs[f.closingMsg || 0] + '</p>' +
+        (f.shortRule === 'swap' && B.total(f) < f.target ? '<p class="sub mt-xs">모인 만큼에 맞는 선물로 바꿨어요</p>' : '') +
+        '<p class="sub mt-s">친구용 짧은 설문 <span aria-hidden="true">↗</span></p></div></article>';
+    }
+  }
+  if (type === 'C') {
+    extra.innerHTML = '<div class="notice-box" role="note"><span class="ico" aria-hidden="true">!</span>' +
+      '<p>이미 보냈다면 바로 내 은행이나 112에 지급정지(돈 묶어 두기)를 요청하세요 (문구 법률 자문 뒤 확정)</p></div>';
+  }
+});
+</script>
+</body>
+</html>

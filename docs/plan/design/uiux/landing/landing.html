@@ -5,8 +5,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>생일 선물 펀딩(가칭) — 친구들과 함께 채우는 생일 위시리스트</title>
+<meta name="claude:search" content="생일 선물 서비스(가칭)를 알리는 한국어 랜딩페이지 시안입니다. 갖고 싶은 선물을 올리면 친구들이 형편대로 보태는 방식을 크림과 노랑 색, 일러스트, 단계별 작은 화면으로 소개합니다. 서비스 홍보 페이지, 생일 위시리스트, 선물 펀딩 소개 페이지.">
 <meta name="description" content="갖고 싶은 선물 하나를 올리면 친구들이 형편대로 보태요. 금액은 친구끼리 보이지 않고, 돈은 주인공 통장으로 바로 가요.">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
 <style>
   /* 값은 이 디자인 시스템 토큰을 따르고, 토큰이 없을 때만 괄호 안 값을 씀 */
   .sn {
@@ -244,6 +245,21 @@
   .js .reveal.done { opacity: 1; transform: none; animation: none; }
   @keyframes fadeInUp { from { opacity: 0; transform: translateY(2rem); } to { opacity: 1; transform: none; } }
 
+  /* 소식 받기 신청 */
+  .notify { margin-top: 28px; display: flex; flex-direction: column; gap: 10px; max-width: 460px; }
+  .notify label { font-size: 15px; font-weight: 700; color: var(--c-cream); }
+  .notify-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .notify input { flex: 1 1 200px; min-height: 52px; border-radius: 999px; border: 0; padding: 0 20px; font: inherit; font-size: 16px;
+    background: rgba(255, 250, 235, .96); color: var(--c-ink); box-shadow: inset 0 0 0 1px rgba(255, 250, 235, .2); }
+  .notify input[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--c-coral); }
+  .notify button { min-height: 52px; padding: 0 24px; border-radius: 999px; border: 0; font: inherit; font-size: 16px; font-weight: 700;
+    background: var(--c-primary); color: var(--c-ink); cursor: pointer; transition: background .5s var(--ease); }
+  .notify button:hover { background: var(--c-primary-press); }
+  .notify button[disabled] { opacity: .6; cursor: default; }
+  .notify-msg { font-size: 13px; color: rgba(255, 250, 235, .78); }
+  .notify-msg.ok { color: var(--c-primary); font-weight: 700; }
+  .notify-msg.err { color: #FFB4A6; font-weight: 700; }
+
   @media (min-width: 640px) {
     .facts ul { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .wrap { padding: 0 32px; }
@@ -305,7 +321,7 @@
       <a href="#features">특징</a>
       <a href="#compare">달라지는 점</a>
     </nav>
-    <a class="cta cta--sm" href="#start">시작하기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+    <a class="cta cta--sm" href="#start" data-cta="nav_start">시작하기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
   </header>
 
   <main>
@@ -317,8 +333,8 @@
           <h1 class="h-display reveal" style="--i:1" id="hero-title">친구들과 함께 채우는<br><span class="mark">생일 위시리스트</span></h1>
           <p class="lead reveal" style="--i:2">갖고 싶은 선물 하나를 올리고 단톡방에 링크를 보내요. 친구들은 형편대로 보태고, 모인 정도는 <span style="white-space:nowrap">%로만</span> 보여요.</p>
           <div class="hero-actions reveal" style="--i:3">
-            <a class="cta" href="#start">카카오로 시작하기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
-            <a class="ghost" href="#how">어떻게 쓰는지 보기</a>
+            <a class="cta" href="#start" data-cta="hero_kakao">카카오로 시작하기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+            <a class="ghost" href="#how" data-cta="hero_how">어떻게 쓰는지 보기</a>
           </div>
           <p class="hero-note reveal" style="--i:4"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>친구가 보낸 링크로 왔다면 로그인 없이 볼 수 있어요</p>
         </div>
@@ -522,12 +538,20 @@
             <span class="eyebrow"><span class="dot" aria-hidden="true"></span>곧 시범 운영을 시작해요</span>
             <h2 class="h-sec" id="end-title">이번 생일엔<br>원하는 선물을 받아 봐요</h2>
             <p class="lead">갖고 싶은 선물 하나만 정하면 시작할 수 있어요.</p>
-            <a class="cta" href="#start">선물 올리러 가기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+            <a class="cta" href="#start" data-cta="final_upload">선물 올리러 가기<span class="arw"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
             <div class="final-trust">
               <span><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>친구는 로그인 없이</span>
               <span><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>돈은 주인공 통장으로</span>
               <span><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>금액은 비공개</span>
             </div>
+            <form class="notify" id="notify" novalidate>
+              <label for="notify-email">시범 운영이 열리면 알려 드릴게요</label>
+              <div class="notify-row">
+                <input id="notify-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="이메일 주소" required aria-describedby="notify-msg">
+                <button type="submit">소식 받기</button>
+              </div>
+              <p class="notify-msg" id="notify-msg" role="status" aria-live="polite">이메일은 시범 운영 소식을 보내는 데만 써요.</p>
+            </form>
           </div>
           <div class="final-art"><img src="images/img-20-full.webp" alt="" width="480" height="360" loading="lazy" decoding="async"></div>
         </div>
@@ -548,7 +572,7 @@
 
   <div class="sticky-cta" id="sticky" aria-hidden="true">
     <span>생일 위시리스트 만들기</span>
-    <a class="cta" href="#start" tabindex="-1">시작하기<span class="arw"><svg class="ico"><use href="#i-arrow"/></svg></span></a>
+    <a class="cta" href="#start" tabindex="-1" data-cta="sticky_start">시작하기<span class="arw"><svg class="ico"><use href="#i-arrow"/></svg></span></a>
   </div>
 </div>
 <script>
@@ -583,6 +607,46 @@
     sticky.setAttribute('aria-hidden', String(!past));
     sticky.querySelector('a').tabIndex = past ? 0 : -1;
   }).observe(hero);
+})();
+</script>
+<script src="supabase-config.js"></script>
+<script>
+/* Supabase 연결: 시작 버튼은 프로토타입으로 보내고, 방문 · 버튼 누름 · 소식 받기 신청을 기록함 */
+(function () {
+  var CFG = window.SUPABASE_CONFIG || {};
+  var PROTO = CFG.prototypeUrl || '';
+  function rpc(fn, args, keepalive) {
+    if (!CFG.url || !CFG.anonKey) return Promise.reject(new Error('no config'));
+    return fetch(CFG.url.replace(/\/$/, '') + '/rest/v1/rpc/' + fn, {
+      method: 'POST', keepalive: !!keepalive,
+      headers: { 'Content-Type': 'application/json', apikey: CFG.anonKey, Authorization: 'Bearer ' + CFG.anonKey },
+      body: JSON.stringify(args)
+    }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.status === 204 ? null : r.json(); });
+  }
+  var sid; try { sid = sessionStorage.getItem('sn_sid'); if (!sid) { sid = Math.random().toString(36).slice(2, 12); sessionStorage.setItem('sn_sid', sid); } } catch (e) { sid = null; }
+  function track(ev, label) {
+    rpc('landing_track', { p_event: ev, p_label: label || null, p_session: sid, p_referrer: document.referrer ? document.referrer.slice(0, 200) : null }, true).catch(function () {});
+  }
+  track('page_view', location.search ? location.search.slice(0, 60) : null);
+  document.querySelectorAll('[data-cta]').forEach(function (a) {
+    var label = a.getAttribute('data-cta');
+    if (PROTO && label !== 'hero_how') { a.href = PROTO; }
+    a.addEventListener('click', function () { track('cta_click', label); });
+  });
+  var form = document.getElementById('notify'), input = document.getElementById('notify-email'), msg = document.getElementById('notify-msg');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = input.value.trim();
+    function show(text, cls) { msg.textContent = text; msg.className = 'notify-msg' + (cls ? ' ' + cls : ''); }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { input.setAttribute('aria-invalid', 'true'); show('이메일 주소를 다시 확인해 주세요', 'err'); input.focus(); return; }
+    input.setAttribute('aria-invalid', 'false');
+    var btn = form.querySelector('button'); btn.disabled = true; btn.textContent = '보내는 중';
+    rpc('landing_signup', { p_email: v, p_source: 'landing_final' }).then(function (r) {
+      if (r && r.ok) { show('신청했어요. 시범 운영이 열리면 이메일로 알려 드릴게요', 'ok'); input.value = ''; track('signup', 'landing_final'); }
+      else show('이메일 주소를 다시 확인해 주세요', 'err');
+    }).catch(function () { show('지금은 신청을 받을 수 없어요. 잠시 뒤 다시 해 주세요', 'err'); })
+      .then(function () { btn.disabled = false; btn.textContent = '소식 받기'; });
+  });
 })();
 </script>
 </body>
