@@ -1,0 +1,60 @@
+@startuml
+!theme mono
+
+title funding - 탈퇴 회원 펀딩 데이터 삭제 요청 처리 (S1-b, 내부 시퀀스)\nNFR-SYS-070(탈퇴 부분) · NFR-23
+
+participant "member 서비스(E)" as mem
+participant "InternalRouter\n(presentation)" as rt
+participant "FundingRetentionService\n(application)" as svc
+participant "UnitOfWorkPort\n(SqlUnitOfWork)" as uow
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ReportRepositoryPort\n(SqlReportRepository)" as prepo
+participant "ReceiverRepositoryPort\n(SqlReceiverRepository)" as rrepo
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over mem, db
+  member가 탈퇴 직후 호출(2초, Retry 1회). 실패하면 member가 "삭제 대기"로 남기고 주기 작업에서 다시 요청
+  같은 회원으로 여러 번 와도 결과가 같음(멱등). 대상이 없어도 성공 응답
+  진행 중 펀딩이 있을 때 친구 링크 처리 방식은 유저스토리 14장 확인 대기 -> 지금은 즉시 삭제 후 링크는 "찾을 수 없어요" [검증 전 가설]
+end note
+
+mem -> rt : POST /internal/v1/fundings/member-deletions\n{memberId} (내부 호출 토큰)
+activate rt
+rt -> rt : 내부 호출 토큰 확인
+rt -> svc : 회원 펀딩 데이터 삭제(회원 ID)
+activate svc
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> frepo : 회원의 펀딩 조회 + 행 잠금(모든 상태)
+activate frepo
+frepo -> db : 회원 ID 기준 펀딩 행 잠금 조회
+db --> frepo : 펀딩 ID 목록
+frepo --> svc : 펀딩 ID 목록
+deactivate frepo
+alt 펀딩 없음 (이미 삭제됨 · 만든 적 없음)
+  svc -> uow : 되돌림
+  svc --> rt : 삭제 건수 0
+  rt --> mem : 200 {deletedFundingIds: [], deletedCount: 0}
+else 펀딩 있음
+  svc -> rrepo : 받을 곳 삭제(펀딩 ID 목록)
+  rrepo -> db : 받을 곳 행 삭제
+  svc -> prepo : 신고 · 정정 이력 삭제(펀딩 ID 목록)
+  prepo -> db : 신고 · 정정 이력 행 삭제
+  svc -> frepo : 펀딩 삭제(펀딩 ID 목록)
+  frepo -> db : 펀딩 행 삭제 (초대 토큰도 함께 사라짐)
+  svc -> alog : 측정 기록 추가(탈퇴 삭제 건수만, 회원 ID 제외)
+  svc -> uow : 확정(커밋)
+  svc --> rt : 삭제한 펀딩 ID 목록, 삭제 건수
+  rt --> mem : 200 {deletedFundingIds, deletedCount}
+end
+deactivate uow
+deactivate svc
+deactivate rt
+
+note over mem, db
+  share의 사진 · 카드는 share 주기 작업이 S2(photo-key-status)로 삭제된 펀딩을 확인해 지움(결과적 일관성, 최대 5분 + 재시도)
+  측정 기록의 펀딩 ID는 개인 식별 정보가 아니므로 통계용으로 남김 [아키 판단]
+end note
+
+@enduml

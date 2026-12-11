@@ -1,0 +1,52 @@
+@startuml member-erd
+!theme mono
+
+title member 서비스 - Entity Relationship Diagram (schema: member)
+
+!define TABLE(name,desc) class name as "desc" << (T,#FFAAAA) >>
+!define PK(x) <b>x</b>
+!define FK(x) <i>x</i>
+!define UNIQUE(x) <u>x</u>
+
+hide methods
+hide stereotypes
+
+TABLE(member, "MEMBER\n(회원)") {
+    PK(member_id: UUID)
+    --
+    UNIQUE(kakao_member_no: VARCHAR(32)) NOT NULL
+    nickname: VARCHAR(100) NOT NULL
+    --
+    joined_at: TIMESTAMPTZ NOT NULL
+    last_login_at: TIMESTAMPTZ NOT NULL
+}
+
+TABLE(pending_deletion, "PENDING_DELETION\n(탈퇴 삭제 대기)") {
+    PK(member_id: UUID)
+    --
+    requested_at: TIMESTAMPTZ NOT NULL
+    attempt_count: INTEGER NOT NULL DEFAULT 0
+    last_failed_at: TIMESTAMPTZ
+}
+
+member .. pending_deletion : 논리 관계만\n(탈퇴 트랜잭션에서 회원 삭제 + 대기 추가,\n외래 키 없음)
+
+note right of member
+  개인정보: kakao_member_no, nickname
+  탈퇴 시 즉시 물리 삭제
+  인덱스: uq_member_kakao_member_no (로그인 조회)
+end note
+
+note right of pending_deletion
+  회원 ID만 보관(개인정보 없음)
+  주기 작업 5분: requested_at 오래된 순
+  FOR UPDATE SKIP LOCKED, 최대 100건
+  인덱스: ix_pending_deletion_requested_at
+end note
+
+note bottom of member
+  서비스 간 외래 키 없음
+  funding 스키마는 회원 ID 문자열만 보관
+end note
+
+@enduml

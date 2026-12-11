@@ -1,0 +1,66 @@
+@startuml 10-탈퇴보관기간삭제
+!theme mono
+
+title F10 탈퇴 · 보관 기간 삭제 - 외부 시퀀스 (NFR-SYS-070, NFR-23)
+
+actor "주인공" as owner
+participant "웹 앱" as web
+participant "API Gateway" as gw
+participant "member" as member
+participant "funding" as funding
+participant "share" as share
+participant "객체 저장소 / CDN" as storage
+participant "주기 작업 트리거" as scheduler
+
+== 탈퇴 (서비스 간 호출 S1-b) ==
+owner -> web : "탈퇴하기" 확인
+web -> gw : DELETE /api/v1/members/me (Bearer)
+gw -> member : 탈퇴 요청 (X-Member-Id)
+member -> funding : S1-b POST /internal/v1/fundings/member-deletions\n{memberId} (내부 토큰, 시간 제한 2초, Retry 1회, 멱등)
+note right of member : 회원 즉시 삭제 + 삭제 대기 기록 (한 트랜잭션)
+alt 삭제 성공 (이미 지웠으면 deletedCount 0)
+    funding --> member : 200 {deletedFundingIds, deletedCount}
+    note right of member : 삭제 대기 기록 제거
+else 실패
+    funding --> member : 시간 초과 · 오류
+    note right of member : 삭제 대기 기록을 남김\n(주기 작업이 다시 요청)
+end
+member --> gw : 204
+gw --> web : 204
+web -> web : 브라우저 저장소의 토큰 삭제
+web --> owner : 탈퇴 완료 안내
+
+== 주기 작업 (5분마다, 단일 트리거, 모두 멱등) ==
+loop 5분마다
+    group 탈퇴 삭제 재요청
+        scheduler -> member : POST /internal/v1/members/jobs/deletion-retry\n(내부 토큰)
+        member -> funding : S1-b POST /internal/v1/fundings/member-deletions\n{memberId} (삭제 대기 회원마다, 최대 100건)
+        funding --> member : 200 {deletedFundingIds, deletedCount}
+        member --> scheduler : 200 {succeeded, failed, remaining}
+    end
+
+    group 보관 기간 지난 신고 · 별명 정리
+        scheduler -> funding : POST /internal/v1/fundings/jobs/purge-expired
+        note right of funding : 종료 뒤 보관 기간(값은 설정, PRD 16장 22번) 지난\n신고 기록 삭제 + 펀딩 식별 항목 삭제, 상태 PURGED
+        funding --> scheduler : 200 {purgedCount}
+    end
+
+    group 사진 · 카드 정리 (서비스 간 호출 S2)
+        scheduler -> share : POST /internal/v1/share/jobs/photo-cleanup\n(내부 토큰)
+        share -> funding : S2 POST /internal/v1/fundings/photo-key-status\n{photoKeys(최대 500), fundingIds(카드의 펀딩, 최대 500)} (일괄 조회)
+        alt 조회 성공
+            funding --> share : 200 {items[{photoKey, referenced, fundingIds, fundingStatus, deleted}],\nfundings[{fundingId, exists, status}]}
+            share -> share : exists = false 펀딩의 마무리 카드 삭제 (NFR-SYS-070)
+            share -> storage : 쓰이지 않는 사진 · 삭제된 펀딩의 사진 · 카드 사진 삭제
+            storage --> share : 삭제 완료
+            share -> storage : CDN 캐시 무효화
+            storage --> share : 요청 접수
+            share --> scheduler : 200 {deletedCards, deletedPhotos, failed, skipped: false}
+        else 실패
+            funding --> share : 시간 초과 · 오류
+            share --> scheduler : 200 {deletedCards: 0, deletedPhotos: 0, failed: 0, skipped: true}\n(아무것도 지우지 않음, 다음 주기에 다시)
+        end
+    end
+end
+
+@enduml

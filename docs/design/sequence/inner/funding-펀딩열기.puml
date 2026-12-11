@@ -1,0 +1,99 @@
+@startuml
+!theme mono
+
+title funding - 펀딩 열기 (내부 시퀀스)\nUFR-FUND-070 · 090
+
+participant "API Gateway(E)" as gw
+participant "FundingRouter\n(presentation)" as rt
+participant "FundingService\n(application)" as svc
+participant "funding 도메인 규칙\n(domain)" as dom
+participant "ClockPort\n(SystemClock)" as clk
+participant "PolicyConfigPort\n(ConfigStorePolicyConfig)" as cfg
+participant "UnitOfWorkPort\n(SqlUnitOfWork)" as uow
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ReceiverRepositoryPort\n(SqlReceiverRepository)" as rrepo
+participant "TokenGeneratorPort\n(SecureTokenGenerator)" as tok
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over gw, db
+  마지막 확인 화면은 주인공 화면 조회(GET /api/v1/fundings/{fundingId}, funding-주인공화면조회)로 다섯 가지 내용을 받음
+  "고른 기준은 내가 직접 지켜요" 확인 체크가 없으면 열지 않음 (NFR-22 ②)
+end note
+
+gw -> rt : POST /api/v1/fundings/{fundingId}/open\n{ruleAcknowledged: true} (Idempotency-Key 권장)
+activate rt
+rt -> rt : 요청 모델 검증(확인 체크 필수)\nruleAcknowledged ≠ true 이면 422 {code: RULE_ACK_REQUIRED}
+rt -> svc : 펀딩 열기(회원 ID, 펀딩 ID)
+activate svc
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> cfg : 한도 조회(목표 최소 · 상한, 진행 중 건수, 생일 펀딩 간격 365일)
+cfg --> svc : 설정값
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> frepo : 펀딩 조회 + 행 잠금(펀딩 ID)
+activate frepo
+frepo -> db : 펀딩 행 잠금 조회
+db --> frepo : 펀딩
+frepo --> svc : 펀딩
+deactivate frepo
+alt 주인공 아님
+  svc -> uow : 되돌림
+  svc --> rt : 접근 거부(FUNDING_NOT_FOUND)
+  rt --> gw : 404 {code: FUNDING_NOT_FOUND}
+else 이미 "진행 중" (열기를 두 번 누름)
+  svc -> uow : 되돌림
+  svc --> rt : 기존 열기 결과(초대 토큰) 그대로
+  rt --> gw : 200 {fundingId, status: OPEN, inviteToken, inviteUrl, grade, openedAt}\n(기존 결과, 펀딩은 1건만 열림)
+else 작성 중
+  svc -> rrepo : 받을 곳 있음 여부 조회
+  rrepo --> svc : 있음 / 없음
+  svc -> dom : 열기 전 재검사
+  note right of dom
+    다섯 가지 내용(선물 · 목표 · 받을 곳 · 처리 기준 · 마감) 모두 있음
+    목표 금액 5만 원 이상 · 상한 이하 (FR-03 열기 직전 재검사)
+    마감 시각 > 현재 시각
+  end note
+  dom --> svc : 재검사 결과(빠진 항목 목록, 목표 범위, 마감 지남 여부)
+  svc -> frepo : 회원의 진행 중 펀딩 수 · 마지막 생일 펀딩 개설 시각 조회
+  activate frepo
+  frepo -> db : 회원 ID 기준 진행 중 건수, 최근 개설 시각 조회
+  db --> frepo : 건수, 최근 개설 시각
+  frepo --> svc : 건수, 최근 개설 시각
+  deactivate frepo
+  svc -> dom : 개설 한도 판단(진행 중 1건, 마지막 개설 + 365일)
+  dom --> svc : 판단 결과
+  alt 빠진 항목 있음 · 목표 범위 위반
+    svc -> uow : 되돌림
+    svc --> rt : 입력 오류(MISSING_ITEMS / TARGET_OUT_OF_RANGE)
+    rt --> gw : 422 {code: MISSING_ITEMS, missingFields[GIFT | TARGET | RECEIVER | RULES | DEADLINE]}\n또는 422 {code: TARGET_OUT_OF_RANGE}
+  else 진행 중 펀딩 있음 · 1년 안에 이미 엶 · 마감 시각 지남
+    svc -> uow : 되돌림
+    svc --> rt : 상태 오류(ACTIVE_FUNDING_EXISTS / YEARLY_LIMIT / DEADLINE_PASSED)
+    rt --> gw : 409 {code: ACTIVE_FUNDING_EXISTS | YEARLY_LIMIT | DEADLINE_PASSED}
+  else 열 수 있음
+    svc -> tok : 초대 토큰 생성(무작위 128비트 이상)
+    tok --> svc : 초대 토큰
+    svc -> dom : 펀딩 등급 계산(일반 · 고액 · 프리미엄)
+    dom --> svc : 등급
+    svc -> frepo : 상태 "진행 중", 개설 시각, 초대 토큰, 등급 저장
+    activate frepo
+    frepo -> db : 펀딩 상태 갱신
+    note right of db
+      회원별 진행 중 1건 유일 제약을
+      두 번째 방어선으로 둠 [아키 판단]
+    end note
+    db --> frepo : 완료
+    deactivate frepo
+    svc -> alog : 측정 기록 추가(개설 시각, 목표 금액, 등급)
+    svc -> uow : 확정(커밋)
+    svc --> rt : 열기 결과(펀딩 ID, 상태, 초대 토큰, 초대 링크 주소, 등급, 개설 시각)
+    rt --> gw : 200 {fundingId, status: OPEN, inviteToken, inviteUrl, grade, openedAt}\n(noindex 대상 링크)
+  end
+end
+deactivate uow
+deactivate svc
+deactivate rt
+
+@enduml

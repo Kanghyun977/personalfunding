@@ -1,0 +1,128 @@
+@startuml
+!theme mono
+
+title funding - 종료 후 신고 정정 · 입금 더하기 (내부 시퀀스)\nUFR-JOIN-110 · 120 · 090
+
+participant "API Gateway(E)" as gw
+participant "FundingRouter\n(presentation)" as rt
+participant "CorrectionService\n(application)" as svc
+participant "참여 도메인 규칙\n(domain)" as dom
+participant "ClockPort\n(SystemClock)" as clk
+participant "UnitOfWorkPort\n(SqlUnitOfWork)" as uow
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ReportRepositoryPort\n(SqlReportRepository)" as prepo
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over gw, db
+  주인공 전용(Gateway 토큰 검증). 정정 가능 조건 = 종료 상태 + 종료 뒤 7일 안 + "다 받았어요" 전
+  7일이 지나면 목록은 읽기만 됨. 정정으로 합계가 바뀌어도 종료 상태는 그대로 (FR-22)
+  개별 금액 · 이름 목록은 이 화면 응답에만 있음 (NFR-10)
+end note
+
+== 1. 이름별 신고 목록 조회 ==
+
+gw -> rt : GET /api/v1/fundings/{fundingId}/reports
+activate rt
+rt -> svc : 정정 목록 조회(회원 ID, 펀딩 ID)
+activate svc
+svc -> frepo : 펀딩 조회
+frepo --> svc : 펀딩
+alt 없음 · 주인공 아님
+  svc --> rt : 접근 거부(FUNDING_NOT_FOUND)
+  rt --> gw : 404 {code: FUNDING_NOT_FOUND}
+else 종료 전
+  svc --> rt : 상태 오류(FUNDING_NOT_CLOSED)
+  rt --> gw : 409 {code: FUNDING_NOT_CLOSED}
+else 종료됨
+  svc -> prepo : 신고 목록 조회(친구 신고 · 주인공 몫 · 더한 입금, 확인 안 됨 표시)
+  activate prepo
+  prepo -> db : 펀딩 ID 기준 신고 목록 조회
+  db --> prepo : 신고 목록
+  prepo --> svc : 신고 목록
+  deactivate prepo
+  svc -> clk : 현재 시각(UTC)
+  clk --> svc : 현재 시각
+  svc -> dom : 정정 가능 여부 · 처리 기준 표시 판단(합계 < 목표면 "모자랄 때", 넘으면 "남을 때")
+  dom --> svc : 판단 결과
+  svc --> rt : 정정 화면 응답(종류별로 구분된 목록, 합계, 모인 %, 정정 가능 여부, 기준 한 줄)
+  rt --> gw : 200 {items[{reportId, nickname, amount, originalAmount, kind, status, ...}],\ntotalReported, targetAmount, progressPercent, unconfirmedCount, correctable,\ncorrectionUntil, rules{shortfallRule, surplusRule, appliedRule}} (Cache-Control: no-store)
+end
+deactivate svc
+deactivate rt
+
+== 2. 금액 바로잡기 · 확인 안 됨 ==
+
+gw -> rt : POST /api/v1/fundings/{fundingId}/reports/{reportId}/corrections\n{type: AMOUNT_FIX | UNCONFIRMED, amount(AMOUNT_FIX만)}
+rt -> rt : 요청 모델 검증 (형식 오류 · AMOUNT_FIX 금액 없음 -> 422 {code: VALIDATION_FAILED | INVALID_AMOUNT})
+activate rt
+rt -> svc : 신고 정정(회원 ID, 펀딩 ID, 신고 ID, 정정 내용)
+activate svc
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> frepo : 펀딩 조회 + 행 잠금
+frepo --> svc : 펀딩
+svc -> dom : 정정 가능 확인(주인공, 종료, 7일 안, "다 받았어요" 전)
+dom --> svc : 확인 결과
+alt 없음 · 주인공 아님 · 신고 없음
+  svc -> uow : 되돌림
+  svc --> rt : 접근 거부(FUNDING_NOT_FOUND / REPORT_NOT_FOUND)
+  rt --> gw : 404 {code: FUNDING_NOT_FOUND | REPORT_NOT_FOUND}
+else 종료 전 · 정정 기간 끝남 · "다 받았어요" 뒤
+  svc -> uow : 되돌림
+  svc --> rt : 상태 오류(FUNDING_NOT_CLOSED / CORRECTION_CLOSED)
+  rt --> gw : 409 {code: FUNDING_NOT_CLOSED | CORRECTION_CLOSED}
+else 정정 가능
+  svc -> prepo : 신고 변경 + 정정 이력 추가(종류 "금액 고침" | "확인 안 됨", 이전 · 새 값)
+  prepo --> svc : 완료
+  svc -> prepo : 합계 다시 계산용 집계 조회
+  prepo --> svc : 친구 신고(확인 안 됨 제외) + 주인공 몫 + 더한 입금 합, 친구 인원
+  svc -> frepo : 합계 · 친구 인원 갱신 (상태는 바꾸지 않음)
+  svc -> alog : 측정 기록 추가(정정 종류별 1건, 금액 비율, 이름 제외)
+  svc -> uow : 확정(커밋)
+  svc --> rt : 정정 결과(바뀐 신고, 합계, 모인 %, 기준 한 줄)
+  rt --> gw : 200 {report, totalReported, progressPercent, rules}
+end
+deactivate uow
+deactivate svc
+deactivate rt
+
+== 3. 신고 없이 들어온 입금 더하기 ==
+
+gw -> rt : POST /api/v1/fundings/{fundingId}/manual-deposits\n{nickname, amount}
+activate rt
+rt -> rt : 요청 모델 검증(별명 필수, 금액 1원 이상)\n실패 시 422 {code: NICKNAME_REQUIRED | INVALID_AMOUNT}
+rt -> svc : 입금 더하기(회원 ID, 펀딩 ID, 별명, 금액)
+activate svc
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> frepo : 펀딩 조회 + 행 잠금
+frepo --> svc : 펀딩
+svc -> dom : 정정 가능 확인
+dom --> svc : 확인 결과
+alt 없음 · 주인공 아님
+  svc -> uow : 되돌림
+  svc --> rt : 접근 거부(FUNDING_NOT_FOUND)
+  rt --> gw : 404 {code: FUNDING_NOT_FOUND}
+else 종료 전 · 정정 기간 끝남 · "다 받았어요" 뒤
+  svc -> uow : 되돌림
+  svc --> rt : 상태 오류(FUNDING_NOT_CLOSED / CORRECTION_CLOSED)
+  rt --> gw : 409 {code: FUNDING_NOT_CLOSED | CORRECTION_CLOSED}
+else 정정 가능
+  svc -> prepo : 신고 추가(종류 "주인공이 더한 입금") + 정정 이력 추가
+  prepo --> svc : 완료
+  svc -> prepo : 합계 다시 계산용 집계 조회
+  prepo --> svc : 합계, 친구 인원(더한 입금 포함)
+  svc -> frepo : 합계 · 축하 인원 갱신 (상태는 바꾸지 않음)
+  svc -> alog : 측정 기록 추가(입금 더하기 1건, 금액 비율, 별명 제외)
+  svc -> uow : 확정(커밋)
+  svc --> rt : 결과(합계, 모인 %, 목표 초과 시 "남을 때" 기준)
+  rt --> gw : 201 {reportId, kind: MANUAL, totalReported, progressPercent, rules}
+end
+deactivate uow
+deactivate svc
+deactivate rt
+
+@enduml

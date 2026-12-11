@@ -1,0 +1,46 @@
+@startuml share-공유기록저장
+!theme mono
+
+title share - 공유 기록 저장 (UFR-SHAR-020 · 030 · 050 지표, NFR-21)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(presentation/share_event_api)" as router
+participant "ShareEventService\n(application)" as svc
+participant "ActivityLogPort\n(PostgresActivityLogRepository)" as logPort
+database "share 스키마\n(PostgreSQL)(E)" as db
+
+note over gw
+공유 자체는 웹 앱이 카카오톡 공유 SDK · 문자 · 링크 복사 · 휴대폰 기본 공유 창으로 처리 (서버 경유 없음)
+웹 앱은 공유 동작 직후 이 기록 요청을 보냄. 기록 실패는 공유에 영향 없음 (웹 앱이 무시)
+end note
+
+gw -> router : POST /api/v1/share/events\n{fundingId, shareType: INVITE | INVITE_DELEGATE | CLOSING_CARD,\nchannel: KAKAO | SMS | LINK_COPY | NATIVE_SHARE}\n(X-Member-Id)
+activate router
+router -> router : 요청 검증 (필수 값 · fundingId 형식, shareType · channel 허용 값)
+alt 필수 값 누락 · 형식 오류
+  router --> gw : 422 {code: VALIDATION_FAILED}
+else 허용하지 않는 shareType · channel 값
+  router --> gw : 422 {code: INVALID_SHARE_EVENT}
+else 통과
+  router -> svc : 공유 기록(회원 ID, fundingId, shareType, channel)
+  activate svc
+  svc -> logPort : 측정 기록 1줄 추가
+  activate logPort
+  logPort -> db : 측정 기록 1건 추가\n(event_name=share_sent, occurred_at UTC, funding_id,\nstep=shareType, choice=channel, amount 비움)
+  db --> logPort : 저장 완료
+  logPort --> svc : 저장 완료
+  deactivate logPort
+  svc --> router : 기록 완료
+  deactivate svc
+  router --> gw : 202 Accepted
+end
+deactivate router
+
+note over gw, db
+- 측정 기록 형식은 funding의 activity_log와 같음 (논리 아키텍처 4.3). 집계는 운영자 SQL 추출
+- 이름 · 연락처 · 계좌번호 · 링크는 기록하지 않음. 회원 ID도 기록 줄에 넣지 않음 (펀딩 단위 기록)
+- 펀딩 소유 확인(S2)은 하지 않음 [아키 판단]: 지표 1줄만 쌓고 다른 데이터를 바꾸지 않으며,
+  서비스 간 호출을 늘리지 않기 위함. 남용은 Gateway 요청 횟수 제한으로 막음
+end note
+
+@enduml

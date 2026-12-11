@@ -1,0 +1,71 @@
+@startuml share-초대미리보기응답
+!theme mono
+
+title share - 초대 링크 미리보기 메타 응답 (UFR-SHAR-020 · 030, NFR-09 ③, NFR-12, S2)
+
+participant "링크 미리보기 수집기(E)\n(카카오톡 등)" as crawler
+participant "API Gateway(E)" as gw
+participant "Router\n(presentation/preview_api)" as router
+participant "PreviewService\n(application)" as svc
+participant "Domain\n(preview 규칙)" as domain
+participant "FundingQueryPort\n(HttpFundingClient)" as fundingPort
+participant "funding(E)" as funding
+
+crawler -> gw : GET {초대 링크}\n(수집기 User-Agent)
+gw -> gw : 초대 링크 경로 중 미리보기 요청을 share로 보냄\n(경로 규칙은 물리 · 프론트 설계에서 확정)
+gw -> router : GET /api/v1/share/previews/{inviteToken}\n(인증 없음)
+activate router
+router -> router : 초대 토큰 형식 검사 (길이 · 문자 집합)
+router -> svc : 미리보기 메타 만들기(초대 토큰)
+activate svc
+
+alt 토큰 형식 불량
+  svc -> domain : 기본 카드 메타
+  activate domain
+  domain --> svc : 기본 카드 (서비스 이름 · 기본 이미지만)
+  deactivate domain
+else 형식 정상
+  svc -> fundingPort : 공개 요약 조회(초대 토큰)
+  activate fundingPort
+  note right of fundingPort
+  S2 동기 HTTP, 내부 호출 토큰
+  시간 제한 2초, 재시도 1회
+  응답 모델은 공개 요약 전용:
+  목표 금액 · 선물 가격 · 개별 금액 · 받을 곳 필드 없음
+  end note
+  fundingPort -> funding : GET /internal/v1/fundings/invitations/{inviteToken}/public-summary
+  alt 200
+    funding --> fundingPort : 200 {fundingId, ownerMemberId, inviteToken, giftName, photoKey,\nstatus, appliedRule} (멈춤이면 status: PAUSED만)
+    fundingPort --> svc : 공개 요약
+  else 404 · 시간 초과 · 오류
+    funding --> fundingPort : 없음 또는 실패
+    fundingPort --> svc : 조회 실패
+  end
+  deactivate fundingPort
+
+  svc -> domain : 미리보기 메타 결정(공개 요약 또는 조회 실패)
+  activate domain
+  note right of domain
+  - 상태 진행 중 · 종료: 제목 = 선물 이름, 이미지 = 사진 CDN 주소(없으면 기본 이미지)
+  - 상태 멈춤 · 없음 · 조회 실패: 기본 카드(서비스 이름 · 기본 이미지만)
+  - 금액 · 계좌번호 · 송금 앱 링크 · 주인공 이름은 넣지 않음 (NFR-09 ③)
+  - 선물 이름은 HTML 이스케이프
+  end note
+  domain --> svc : 미리보기 메타 (og:title, og:image, og:description)
+  deactivate domain
+end
+
+svc --> router : 미리보기 메타
+deactivate svc
+router --> gw : 200 HTML (og 메타만 담은 짧은 문서)\nX-Robots-Tag: noindex, nofollow\nCache-Control: no-store
+deactivate router
+gw --> crawler : 200 HTML
+
+note over crawler, funding
+- 사람이 연 요청은 Gateway가 웹 앱 화면으로 보내며 이 경로를 타지 않음
+- 미리보기 응답은 서버 캐시 없음 (수집기가 자체 캐시). 호출량이 작음
+- 대신 알릴 친구(UFR-SHAR-030)도 같은 초대 링크를 쓰므로 같은 처리
+- 실패해도 5xx를 내지 않고 기본 카드로 응답 (외부 시스템 표: 실패 시 기본 카드)
+end note
+
+@enduml

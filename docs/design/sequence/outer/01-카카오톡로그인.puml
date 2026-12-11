@@ -1,0 +1,88 @@
+@startuml 01-카카오톡로그인
+!theme mono
+
+title F1 카카오톡 로그인 - 외부 시퀀스 (UFR-MEM-010, UFR-MEM-020)
+
+actor "주인공" as owner
+participant "웹 앱" as web
+participant "API Gateway" as gw
+participant "member" as member
+participant "funding" as funding
+participant "카카오 로그인(E)" as kakao
+
+note over gw
+Gateway 경로 규칙 (전 플로우 공통)
+- /api/v1/members/** -> member
+- /api/v1/fundings/**, /api/v1/invitations/** -> funding
+- /api/v1/share/** -> share
+- /internal/** 는 외부 비공개 (서비스 간 · 주기 작업 전용)
+end note
+
+== 카카오 인가 (UFR-MEM-010) ==
+owner -> web : "카카오로 시작하기" 누름
+web -> kakao : 인가 화면으로 이동\nGET https://kauth.kakao.com/oauth/authorize\n(scope=닉네임만, state)
+kakao --> owner : 동의 화면 (닉네임만 요청)
+
+alt 동의함
+    owner -> kakao : 동의
+    kakao --> web : redirect_uri 로 인가 코드 전달 (code, state)
+else 취소 · 닉네임 동의 거절
+    kakao --> web : error=access_denied
+    web --> owner : "카카오 로그인이 필요해요" 안내 + 다시 시도 버튼
+end
+
+== 토큰 교환 · 회원 확인 · 자체 토큰 발급 ==
+web -> gw : POST /api/v1/members/auth/kakao\n{code, redirectUri, state}
+gw -> member : 요청 전달 (인증 불필요 경로)
+member -> kakao : POST https://kauth.kakao.com/oauth/token\n(인가 코드 -> 카카오 토큰, 시간 제한 + Retry 1회)
+kakao --> member : 카카오 액세스 토큰
+
+alt 카카오 연결 실패 (재시도 뒤에도)
+    member --> gw : 503 {code: KAKAO_UNAVAILABLE}
+    gw --> web : 503
+    web --> owner : "잠시 뒤 다시 시도해 주세요" + 다시 시도 버튼
+else 인가 코드 무효 · 닉네임 동의 누락 · 허용되지 않은 redirectUri
+    member --> gw : 400 {code: INVALID_AUTH_CODE | NICKNAME_CONSENT_REQUIRED | INVALID_REDIRECT_URI}
+    gw --> web : 400
+    web --> owner : 다시 로그인 안내
+else 연결 성공
+    member -> kakao : GET https://kapi.kakao.com/v2/user/me
+    kakao --> member : 카카오 회원 번호, 닉네임
+    note right of member
+    회원 조회 또는 생성 · 자체 토큰(JWT) 발급은
+    member 내부 처리 (내부 시퀀스 참조)
+    end note
+
+    == 진행 중 펀딩으로 바로 가기 (UFR-MEM-020, 서비스 간 호출 S1-a) ==
+    member -> funding : S1-a GET /internal/v1/fundings/active?memberId={memberId}\n(내부 토큰, 시간 제한 2초, Retry 1회)
+    alt 진행 중 펀딩 있음 또는 종료 뒤 정정 기간 안
+        funding --> member : 200 {fundingId, status, nextRoute: FUNDING_HOME | CLOSED_CORRECTION}
+    else 없음 · 그 밖
+        funding --> member : 200 {fundingId: null, nextRoute: GIFT_CREATE}
+    else S1-a 실패
+        funding --> member : 시간 초과 · 오류
+        note right of member : 로그인은 성공 처리,\n이동 대상은 선물 올리기 화면으로 대체
+    end
+    note right of member : funding 이동 대상을 그대로 씀 (값 이름 같음)\nS1-a 실패 -> GIFT_CREATE
+    member --> gw : 200 {accessToken, tokenType: Bearer, expiresIn, nickname,\nnextRoute: FUNDING_HOME | CLOSED_CORRECTION | GIFT_CREATE, fundingId}
+    gw --> web : 200
+    web -> web : 토큰을 브라우저 저장소에 보관
+
+    alt nextRoute = FUNDING_HOME · CLOSED_CORRECTION (주인공 펀딩 화면 · 종료 화면)
+        web -> gw : GET /api/v1/fundings/{fundingId}\n(Authorization: Bearer)
+        gw -> gw : JWT 서명 · 만료 검증,\n회원 ID 내부 헤더(X-Member-Id) 전달
+        gw -> funding : 주인공용 펀딩 조회
+        funding --> gw : 200 {status, progressPercent, cheererNicknames, deadlineAt, correctable, ...}
+        gw --> web : 200 (Cache-Control: no-store)
+        web --> owner : 주인공 펀딩 화면 (모인 정도 · 마감 · 공유하기)
+    else nextRoute = GIFT_CREATE (선물 올리기)
+        web --> owner : 선물 올리기 화면 (F2)
+    end
+end
+
+note over owner, kakao
+- 친구는 로그인하지 않음 (초대 링크로 참여, F5)
+- 만 14세 이상 확인 체크(NFR-15)는 담당자 승인 대기. 승인 시 웹 앱 동의 단계에 추가 (서버 경로 변경 없음)
+end note
+
+@enduml

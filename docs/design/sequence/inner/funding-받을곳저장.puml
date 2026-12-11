@@ -1,0 +1,70 @@
+@startuml
+!theme mono
+
+title funding - 받을 곳 저장 (내부 시퀀스)\nUFR-RECV-010 · 020
+
+participant "API Gateway(E)" as gw
+participant "FundingRouter\n(presentation)" as rt
+participant "ReceiverService\n(application)" as svc
+participant "수취정보 도메인 규칙\n(domain)" as dom
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "KeyCipherPort\n(KeyManagementCipher)" as kc
+participant "ReceiverRepositoryPort\n(SqlReceiverRepository)" as rrepo
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+participant "키 관리(E)" as kms
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over gw, db
+  받을 곳 = 송금 앱 링크 또는 계좌번호(은행 · 계좌번호 · 받는 사람 이름)
+  서비스는 돈을 받거나 보관하지 않음. 문자열만 암호화해 보관함 (NFR-09, NFR-13)
+  공통 로깅 필터가 계좌번호 패턴 · 송금 링크를 가림. 요청 본문 로그 기록 금지
+end note
+
+gw -> rt : PUT /api/v1/fundings/{fundingId}/receiver\n{type: TRANSFER_LINK, transferLink, ownerConfirmed}\n또는 {type: BANK_ACCOUNT, bankCode, accountNumber, holderName}
+activate rt
+rt -> rt : 요청 모델 검증(종류별 필수 항목)\n실패 시 422 {code: VALIDATION_FAILED}
+rt -> svc : 받을 곳 저장(회원 ID, 펀딩 ID, 받을 곳 입력)
+activate svc
+svc -> frepo : 펀딩 조회(펀딩 ID)
+activate frepo
+frepo -> db : 펀딩 조회
+db --> frepo : 펀딩
+frepo --> svc : 펀딩
+deactivate frepo
+alt 주인공 아님 · 작성 중 아님
+  svc --> rt : 접근 거부 또는 상태 오류
+  rt --> gw : 404 {code: FUNDING_NOT_FOUND} 또는 409 {code: FUNDING_ALREADY_OPEN}
+else 작성 중 펀딩의 주인공
+  svc -> dom : 받을 곳 검증
+  note right of dom
+    링크: 인터넷 주소 형식, 직접 확인 표시 = 참 필수 (AR-19)
+    계좌: 은행 목록 값, 계좌번호 숫자와 "-"만, 받는 사람 이름 필수
+  end note
+  dom --> svc : 검증 결과
+  alt 형식 오류 또는 직접 확인 없음
+    svc --> rt : 입력 오류(INVALID_LINK / SELF_CHECK_REQUIRED / INVALID_ACCOUNT)
+    rt --> gw : 422 {code: INVALID_LINK | SELF_CHECK_REQUIRED | INVALID_ACCOUNT}
+  else 통과
+    svc -> kc : 받을 곳 값 암호화(링크 또는 계좌번호 · 이름)
+    activate kc
+    kc -> kms : 데이터 키로 암호화 요청(수취정보 전용 키)
+    kms --> kc : 암호문
+    kc --> svc : 암호문, 키 버전
+    deactivate kc
+    svc -> rrepo : 받을 곳 저장(펀딩 ID, 종류, 암호문, 은행, 노출 상태 "숨김 전")
+    activate rrepo
+    rrepo -> db : 펀딩 ID 기준 받을 곳 저장 또는 교체 (링크 · 계좌 각 1건)
+    db --> rrepo : 완료
+    rrepo --> svc : 완료
+    deactivate rrepo
+    svc -> alog : 측정 기록 추가(받을 곳 종류만, 값 제외)
+    svc -> dom : 응답용 가림값 만들기(링크 "연결됨", 계좌 끝 4자리)
+    dom --> svc : 가림값
+    svc --> rt : 저장 결과(종류, 가림값)
+    rt --> gw : 200 {type, maskedValue, deleted: false} (Cache-Control: no-store)
+  end
+end
+deactivate svc
+deactivate rt
+
+@enduml

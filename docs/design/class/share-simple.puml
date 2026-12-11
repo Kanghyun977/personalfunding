@@ -1,0 +1,224 @@
+@startuml share-simple
+!theme mono
+
+title share 서비스 - 요약 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 프라퍼티 · 메서드는 생략. 상세는 share.puml 참조
+hide empty members
+
+package "share.app.domain" {
+    enum PhotoPurpose
+    class Photo <<dataclass>>
+    class ProcessedImage <<dataclass>>
+    class FundingPublicSummary <<dataclass>>
+    class ClosingCard <<dataclass>>
+    enum CardSaveDecision
+    class PhotoKeyStatus <<dataclass>>
+    class FundingExistence <<dataclass>>
+    class PhotoKeyStatusResult <<dataclass>>
+    class CleanupPlan <<dataclass>>
+    class PreviewMeta <<dataclass>>
+    class photo_rules <<module>>
+    class closing_card_rules <<module>>
+    class preview_rules <<module>>
+    class cleanup_rules <<module>>
+}
+
+package "share.app.application" {
+    package "models" {
+        class ShareError
+        class FundingUnavailableError
+        class StorageError
+        class CamelModel <<pydantic>>
+        class ErrorResponse <<pydantic>>
+        class ErrorDetail <<pydantic>>
+        class ActivityLogEntry <<dataclass>>
+        enum ShareType
+        enum ShareChannel
+        class InviteMessage <<pydantic>>
+        class InviteMessageListResponse <<pydantic>>
+        class ClosingCardPhrase <<pydantic>>
+        class ClosingCardPhraseListResponse <<pydantic>>
+        class ShareEventRequest <<pydantic>>
+        class PhotoUploadResponse <<pydantic>>
+        class ClosingCardSaveRequest <<pydantic>>
+        class ClosingCardResponse <<pydantic>>
+        class PhotoCleanupJobResponse <<pydantic>>
+        class PreviewDefaults <<dataclass>>
+        class PhotoCleanupOptions <<dataclass>>
+    }
+    package "ports" {
+        interface ContentSettingsPort <<Protocol>>
+        interface FundingQueryPort <<Protocol>>
+        interface PhotoRepositoryPort <<Protocol>>
+        interface ClosingCardRepositoryPort <<Protocol>>
+        interface PhotoStoragePort <<Protocol>>
+        interface ImageProcessorPort <<Protocol>>
+        interface CdnInvalidationPort <<Protocol>>
+        interface ActivityLogPort <<Protocol>>
+        interface UnitOfWorkPort <<Protocol>>
+        interface ClockPort <<Protocol>>
+    }
+    package "services" {
+        class MessageService
+        class ShareEventService
+        class PreviewService
+        class PhotoService
+        class ClosingCardService
+        class PhotoCleanupService
+    }
+}
+
+package "share.app.infrastructure" {
+    class Settings <<dataclass>>
+    class settings_loader <<module>>
+    class logging_setup <<module>>
+    class PersonalDataMaskingFilter
+    class InternalHttpClient
+    class HttpFundingClient
+    class ParameterStoreContentSettings
+    class PostgresPhotoRepository
+    class PostgresClosingCardRepository
+    class PostgresActivityLogRepository
+    class S3PhotoStorage
+    class PillowImageProcessor
+    class CloudFrontInvalidator
+    class SqlUnitOfWork
+    class SystemClock
+}
+
+package "share.app.presentation" {
+    class api <<module>>
+    class MessageRouter <<module>>
+    class ShareEventRouter <<module>>
+    class PreviewRouter <<module>>
+    class PhotoRouter <<module>>
+    class ClosingCardRouter <<module>>
+    class JobRouter <<module>>
+    class PhotoUploadLimits <<dataclass>>
+    class security <<module>>
+    class InternalTokenGuard
+    class error_handlers <<module>>
+    class response_headers <<module>>
+}
+
+package "share.app" {
+    class bootstrap <<module>>
+    class ShareContainer <<dataclass>>
+}
+
+' application → domain
+PreviewService ..> preview_rules
+PhotoService ..> photo_rules
+ClosingCardService ..> closing_card_rules
+PhotoCleanupService ..> cleanup_rules
+photo_rules ..> Photo
+closing_card_rules ..> ClosingCard
+preview_rules ..> PreviewMeta
+cleanup_rules ..> CleanupPlan
+
+' services → ports
+MessageService --> ContentSettingsPort
+ShareEventService --> ActivityLogPort
+ShareEventService --> ClockPort
+PreviewService --> FundingQueryPort
+PreviewService --> ContentSettingsPort
+PreviewService --> PhotoStoragePort
+PhotoService --> ImageProcessorPort
+PhotoService --> PhotoStoragePort
+PhotoService --> PhotoRepositoryPort
+PhotoService --> ClockPort
+ClosingCardService --> ContentSettingsPort
+ClosingCardService --> FundingQueryPort
+ClosingCardService --> PhotoRepositoryPort
+ClosingCardService --> ClosingCardRepositoryPort
+ClosingCardService --> PhotoStoragePort
+ClosingCardService --> ActivityLogPort
+ClosingCardService --> UnitOfWorkPort
+ClosingCardService --> ClockPort
+PhotoCleanupService --> PhotoRepositoryPort
+PhotoCleanupService --> ClosingCardRepositoryPort
+PhotoCleanupService --> FundingQueryPort
+PhotoCleanupService --> PhotoStoragePort
+PhotoCleanupService --> CdnInvalidationPort
+PhotoCleanupService --> ClockPort
+
+' infrastructure → application (포트 실현)
+ParameterStoreContentSettings ..|> ContentSettingsPort
+HttpFundingClient ..|> FundingQueryPort
+PostgresPhotoRepository ..|> PhotoRepositoryPort
+PostgresClosingCardRepository ..|> ClosingCardRepositoryPort
+PostgresActivityLogRepository ..|> ActivityLogPort
+S3PhotoStorage ..|> PhotoStoragePort
+PillowImageProcessor ..|> ImageProcessorPort
+CloudFrontInvalidator ..|> CdnInvalidationPort
+SqlUnitOfWork ..|> UnitOfWorkPort
+SystemClock ..|> ClockPort
+HttpFundingClient --> InternalHttpClient
+logging_setup ..> PersonalDataMaskingFilter
+settings_loader ..> Settings
+
+' presentation → application
+api ..> MessageRouter
+api ..> ShareEventRouter
+api ..> PreviewRouter
+api ..> PhotoRouter
+api ..> ClosingCardRouter
+api ..> JobRouter
+api ..> error_handlers
+api ..> response_headers
+MessageRouter --> MessageService
+ShareEventRouter --> ShareEventService
+PreviewRouter --> PreviewService
+PhotoRouter --> PhotoService
+PhotoRouter ..> PhotoUploadLimits
+ClosingCardRouter --> ClosingCardService
+JobRouter --> PhotoCleanupService
+JobRouter ..> InternalTokenGuard
+MessageRouter ..> security
+ShareEventRouter ..> security
+PhotoRouter ..> security
+ClosingCardRouter ..> security
+ErrorResponse --|> CamelModel
+ErrorResponse o-- ErrorDetail
+
+' 조립 지점
+bootstrap ..> ShareContainer : creates
+bootstrap ..> settings_loader
+bootstrap ..> HttpFundingClient
+bootstrap ..> ParameterStoreContentSettings
+bootstrap ..> PostgresPhotoRepository
+bootstrap ..> PostgresClosingCardRepository
+bootstrap ..> PostgresActivityLogRepository
+bootstrap ..> S3PhotoStorage
+bootstrap ..> PillowImageProcessor
+bootstrap ..> CloudFrontInvalidator
+bootstrap ..> SqlUnitOfWork
+bootstrap ..> SystemClock
+api ..> bootstrap : container 미주입 시에만
+
+note as RouterApiMap
+  <b>Router 함수 ↔ API 매핑 (share-api.yaml 8개)</b>
+  MessageRouter.list_invite_messages: GET /api/v1/share/invite-messages 초대 문구 목록 조회
+  MessageRouter.list_closing_card_phrases: GET /api/v1/share/closing-card-phrases 마무리 카드 인사 문구 목록 조회
+  ShareEventRouter.record_share_event: POST /api/v1/share/events 공유 기록 저장
+  PreviewRouter.get_invitation_preview: GET /api/v1/share/previews/{inviteToken} 초대 링크 미리보기 메타 응답(HTML)
+  PhotoRouter.upload_photo: POST /api/v1/share/photos 사진 올리기
+  ClosingCardRouter.save_closing_card: PUT /api/v1/share/fundings/{fundingId}/closing-card 마무리 카드 저장(만들기 · 바꾸기)
+  ClosingCardRouter.get_closing_card_by_invitation: GET /api/v1/share/invitations/{inviteToken}/closing-card 초대 링크 화면의 마무리 카드 조회(친구용)
+  JobRouter.cleanup_photos: POST /internal/v1/share/jobs/photo-cleanup 사진 · 마무리 카드 정리(주기 작업)
+end note
+
+note as PortSummary
+  <b>포트 ↔ 어댑터</b>
+  ContentSettingsPort ← ParameterStoreContentSettings (미리 써 둔 문구 · 설문지 주소, AI 없음)
+  FundingQueryPort ← HttpFundingClient (funding 내부 호출 S2)
+  PhotoRepositoryPort ← PostgresPhotoRepository, ClosingCardRepositoryPort ← PostgresClosingCardRepository
+  PhotoStoragePort ← S3PhotoStorage (객체 저장소), ImageProcessorPort ← PillowImageProcessor
+  CdnInvalidationPort ← CloudFrontInvalidator, ActivityLogPort ← PostgresActivityLogRepository
+  UnitOfWorkPort ← SqlUnitOfWork, ClockPort ← SystemClock
+  (package-structure.md 대비 UnitOfWorkPort · ClockPort 추가: 카드 저장 시퀀스의 한 트랜잭션, 24시간 판단 시각)
+  (message_service.py · message_api.py 이름 확정: MessageService · MessageRouter)
+end note
+
+@enduml

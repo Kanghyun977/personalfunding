@@ -1,0 +1,131 @@
+@startuml share-마무리카드저장
+!theme mono
+
+title share - 마무리 카드 저장 (UFR-SHAR-050, UFR-SHAR-040, NFR-10, S2)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(presentation/closing_card_api)" as router
+participant "ClosingCardService\n(application)" as svc
+participant "Domain\n(closing_card 규칙)" as domain
+participant "ContentSettingsPort\n(ParameterStoreContentSettings)" as settings
+participant "FundingQueryPort\n(HttpFundingClient)" as fundingPort
+participant "PhotoRepositoryPort\n(PostgresPhotoRepository)" as photoRepo
+participant "ClosingCardRepositoryPort\n(PostgresClosingCardRepository)" as cardRepo
+participant "ActivityLogPort\n(PostgresActivityLogRepository)" as logPort
+database "share 스키마\n(PostgreSQL)(E)" as db
+participant "funding(E)" as funding
+
+gw -> router : PUT /api/v1/share/fundings/{fundingId}/closing-card\n{phraseId, photoKey(선택)}\n(X-Member-Id)
+activate router
+router -> router : 요청 검증 (phraseId 필수, fundingId · photoKey 형식)
+note right of router : 필수 값 누락 · 형식 오류는 422 {code: VALIDATION_FAILED}
+router -> svc : 마무리 카드 저장(회원 ID, fundingId, 문구 ID, 사진 키)
+activate svc
+
+== 문구 확인 ==
+svc -> settings : 인사 문구 목록 · 친구용 설문지 주소 조회
+activate settings
+note right of settings : 사람이 미리 쓴 문구(설정값, AI 없음)\n서비스 메모리에 짧게 보관 후 재조회\n같은 목록을 GET /api/v1/share/closing-card-phrases 로 웹 앱에 제공
+settings --> svc : 인사 문구 목록, 설문지 주소
+deactivate settings
+alt 없는 문구 ID
+  svc --> router : 오류 INVALID_PHRASE
+  router --> gw : 422 {code: INVALID_PHRASE}
+else 문구 있음
+  == 펀딩 상태 · 소유 확인 (S2) ==
+  svc -> fundingPort : 공개 요약 조회(fundingId)
+  activate fundingPort
+  note right of fundingPort
+  S2 동기 HTTP, 내부 호출 토큰, 시간 제한 2초, 재시도 1회
+  share가 쓰는 필드: 주인공 회원 ID, 상태, 처리 기준 결과
+  (모자랄 때 "다른 선물로 바꿈" 여부), 초대 토큰
+  금액 · 받을 곳 필드 없음
+  end note
+  fundingPort -> funding : GET /internal/v1/fundings/{fundingId}/public-summary
+  alt 시간 초과 · 오류 (재시도 뒤에도)
+    funding --> fundingPort : 실패
+    fundingPort --> svc : 조회 실패
+    svc --> router : 오류 FUNDING_UNAVAILABLE
+    router --> gw : 503 {code: FUNDING_UNAVAILABLE}\n"잠시 뒤 다시 시도해 주세요"
+  else 404
+    funding --> fundingPort : 404 {code: FUNDING_NOT_FOUND}
+    fundingPort --> svc : 펀딩 없음
+    svc --> router : 오류 FUNDING_NOT_FOUND
+    router --> gw : 404 {code: FUNDING_NOT_FOUND}
+  else 200
+    funding --> fundingPort : 200 {fundingId, ownerMemberId, inviteToken, giftName, photoKey, status, appliedRule}
+    fundingPort --> svc : 공개 요약
+    deactivate fundingPort
+
+    svc -> domain : 카드 저장 가능 여부 확인(회원 ID, 공개 요약)
+    activate domain
+    note right of domain
+    - 주인공 회원 ID ≠ 요청 회원 ID → 권한 없음
+    - 상태가 종료(목표 도달 · 마감)가 아님 → 저장 불가
+    - "다 받았어요" 확인은 필수 아님 [아키 판단]
+    end note
+    domain --> svc : 확인 결과
+    deactivate domain
+
+    alt 권한 없음
+      svc --> router : 오류 FORBIDDEN
+      router --> gw : 403 {code: FORBIDDEN}
+    else 종료 전
+      svc --> router : 오류 FUNDING_NOT_CLOSED
+      router --> gw : 409 {code: FUNDING_NOT_CLOSED}
+    else 저장 가능
+      opt 사진 키 있음 (UFR-SHAR-040)
+        svc -> photoRepo : 사진 키로 사진 메타 조회
+        activate photoRepo
+        photoRepo -> db : 사진 메타 1건 읽기
+        db --> photoRepo : 사진 메타 또는 없음
+        photoRepo --> svc : 사진 메타 또는 없음
+        deactivate photoRepo
+        alt 없음 · 올린 회원 다름 · 용도가 PURCHASE 아님
+          svc --> router : 오류 INVALID_PHOTO_KEY
+          router --> gw : 422 {code: INVALID_PHOTO_KEY}
+        end
+      end
+
+      svc -> domain : 카드 내용 만들기(문구, 처리 기준 결과, 사진 키, 설문지 주소)
+      activate domain
+      note right of domain
+      - 처리 기준 결과가 "다른 선물로 바꿈"이면
+        "모인 만큼에 맞는 선물로 바꿨어요" 한 줄 추가
+      - 금액 · 계좌 정보 · 친구 이름 필드 자체가 없음 (NFR-10)
+      - 친구용 서비스 밖 설문지 주소 붙임 (SP-11)
+      - 초대 토큰은 해시값만 보관 (조회용)
+      end note
+      domain --> svc : 마무리 카드
+      deactivate domain
+
+      svc -> cardRepo : 마무리 카드 저장 (트랜잭션 시작)
+      activate cardRepo
+      cardRepo -> db : 펀딩 ID 기준 카드 1건 추가 또는 덮어쓰기\n(문구 ID, 추가 문구 여부, 사진 키, 초대 토큰 해시, 저장 시각)
+      db --> cardRepo : 저장 완료 (이전 사진 키 있으면 함께 반환)
+      deactivate cardRepo
+      svc -> photoRepo : 새 사진에 펀딩 ID 연결, 바뀐 이전 사진은 연결 해제
+      activate photoRepo
+      photoRepo -> db : 사진 메타의 펀딩 ID · 연결 시각 수정
+      deactivate photoRepo
+      svc -> logPort : 측정 기록 1줄 추가
+      activate logPort
+      logPort -> db : 측정 기록 1건 추가\n(event_name=closing_card_saved, funding_id,\nchoice=문구 ID, step=사진 있음/없음)
+      deactivate logPort
+      svc -> svc : 트랜잭션 커밋
+
+      svc --> router : 카드 (문구, 추가 문구, 사진 CDN 주소, 설문지 주소)
+      router --> gw : 200 {phrase, extraLine, photoUrl, surveyUrl}
+    end
+  end
+end
+deactivate svc
+deactivate router
+
+note over gw, funding
+- 공유는 웹 앱이 카카오톡 공유 SDK 등으로 처리. 공유 후 share-공유기록저장(종류 CLOSING_CARD) 호출
+- 받을 곳이 지워진 뒤에도 카드 저장 · 조회는 그대로 동작 (받을 곳을 쓰지 않음)
+- 연결이 풀린 이전 사진은 사진 정리 주기 작업이 지움
+end note
+
+@enduml

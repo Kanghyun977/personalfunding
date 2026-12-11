@@ -1,0 +1,128 @@
+@startuml
+!theme mono
+
+title funding - 친구용 초대 요약 조회 · 보탤 금액 확인 (내부 시퀀스)\nUFR-JOIN-010 · 020 · 030 · 040
+
+participant "API Gateway(E)" as gw
+participant "InvitationRouter\n(presentation)" as rt
+participant "InvitationService\n(application)" as svc
+participant "참여 도메인 규칙\n(domain)" as dom
+participant "ClockPort\n(SystemClock)" as clk
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ReportRepositoryPort\n(SqlReportRepository)" as prepo
+participant "EditTokenPort\n(HmacEditTokenSigner)" as etok
+participant "PolicyConfigPort\n(설정 저장소)" as pol
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over gw, db
+  친구는 로그인 없음. 초대 토큰으로만 펀딩을 찾음 (FR-18, AR-06)
+  친구용 응답 모델에는 목표 금액 · 선물 가격 · 1인당 예상 부담액 · 개별 금액 · 친구 이름 필드 자체가 없음 (NFR-10, P6)
+  응답은 캐시 금지(no-store) + noindex. 종료 직후 상태가 바로 보여야 함
+end note
+
+== 1. 초대 요약 조회 (JOIN-010 · 020 · 030) ==
+
+gw -> rt : GET /api/v1/invitations/{inviteToken}\n(선택 헤더 X-Report-Id · X-Edit-Token: 브라우저에 내 신고가 있을 때)
+activate rt
+rt -> svc : 친구용 요약 조회(초대 토큰, 내 신고 ID?, 수정 토큰?)
+activate svc
+svc -> frepo : 초대 토큰으로 펀딩 조회
+activate frepo
+frepo -> db : 초대 토큰 일치 펀딩 조회
+db --> frepo : 펀딩 또는 없음
+frepo --> svc : 펀딩
+deactivate frepo
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+alt 없음 · 작성 중 · 멈춤 · 정리됨
+  svc --> rt : 볼 수 없음(FUNDING_UNAVAILABLE)
+  rt --> gw : 404 {code: FUNDING_UNAVAILABLE} "지금은 볼 수 없는 펀딩이에요"\n(외부 시퀀스 05와 같게 없음 · 멈춤을 구분하지 않음, 지급정지 안내는 웹 앱 고정 문구)
+else 진행 중 · 종료
+  svc -> prepo : 친구용 합계 조회(주인공 몫 + 친구 신고 처음 신고 금액 합, 확인 안 됨 제외)
+  prepo -> db : 신고 합계 집계(funding_id)
+  db --> prepo : 합계 묶음
+  prepo --> svc : 합계 묶음(friend_first_total 포함)
+  opt 내 신고 ID + 수정 토큰이 함께 옴
+    svc -> etok : 수정 토큰 확인(신고 ID, 수정 토큰, 상수 시간 비교)
+    etok --> svc : 일치 여부
+    svc -> prepo : 일치하면 내 신고 조회(신고 ID, 펀딩 ID)
+    prepo --> svc : 내 신고(처음 신고 금액) 또는 없음
+    note right of svc
+      맞지 않으면 403 없이 토큰 없는 요청과 같게 처리(토큰 판별기 방지)
+    end note
+  end
+  svc -> dom : 친구용 화면 값 계산(친구용 합계 - 내 신고 처음 금액)
+  note right of dom
+    표시 상태: 진행 중이라도 마감 시각이 지났으면 "마감됐어요"로 봄
+    (주기 작업 반영 전 틈을 화면에서 막음)
+    모인 %(progressPercent) = 친구용 합계 ÷ 목표 × 100을 20 단위로 내림한 구간값
+    (0 · 20 · 40 · 60 · 80), 100은 목표 도달 종료 때만 (ADR-017 #4, FR-27 승인 대기)
+    친구용 합계: 친구 신고는 처음 신고 금액으로만 셈 → 수정으로 움직이지 않음
+    축하 인원 = 친구 신고 수(주인공 몫 제외)
+    추천 금액(FR-14, AI 아님): 1인 부담 원래 값의 1/4 · 1/2 · 1배를
+    1만 원 단위 반올림, 최소 1만 원, 목표 초과분은 목표로 낮춤, 같은 값 1개만
+    추천 금액은 진행 중일 때만 넣음
+  end note
+  dom --> svc : 친구용 화면 값
+  svc -> alog : 측정 기록 추가(초대 열람, 펀딩 ID)
+  svc --> rt : 친구용 응답(표시 상태, 주인공 별명, 선물, 모인 %, 축하 인원,\n처리 기준, 마감 시각, 추천 금액)
+  rt --> gw : 200 {status: OPEN | CLOSED_GOAL | CLOSED_DEADLINE, ownerNickname,\ngift{name, photoUrl, shopUrl}, progressPercent, cheerCount, rules, deadlineAt,\nrecommendedAmounts[] (종료면 빈 배열)} (Cache-Control: no-store)
+end
+deactivate svc
+deactivate rt
+
+== 2. 보탤 금액 확인 (JOIN-040) ==
+
+gw -> rt : POST /api/v1/invitations/{inviteToken}/amount-check\n{amount, method: RECOMMENDED_1 ~ 3 | CUSTOM}\n(형식 오류는 422 {code: VALIDATION_FAILED})
+activate rt
+rt -> svc : 금액 확인(초대 토큰, 금액)
+activate svc
+svc -> frepo : 초대 토큰으로 펀딩 조회
+frepo --> svc : 펀딩 (없음 · 작성 중 · 멈춤 · 정리됨 -> 404 {code: FUNDING_UNAVAILABLE})
+svc -> pol : 한도 설정(공통 상한, 공통 확인 금액, 펀딩별 하루 확인 상한)
+pol --> svc : 설정값 (60초 메모리 보관)
+alt 진행 중 아님
+  svc --> rt : 상태 오류(FUNDING_CLOSED)
+  rt --> gw : 409 {code: FUNDING_CLOSED} "이미 다 모였어요/마감됐어요"
+else 금액이 공개 범위 밖 (1원 미만 · 공통 상한 초과)
+  svc --> rt : 입력 오류(INVALID_AMOUNT)
+  rt --> gw : 422 {code: INVALID_AMOUNT} (목표 금액과 무관한 공개 상수 기준)
+else 진행 중
+  svc -> alog : 같은 펀딩 최근 24시간 금액 확인 횟수
+  alog --> svc : 횟수
+  svc -> dom : 확인 필요 판단(금액, 펀딩, 횟수, 설정)
+  note right of dom
+    ADR-017 목표 금액 역산 방지. 결과는 한 비트(needsConfirm)뿐
+    true 조건(하나라도): 금액 > 목표의 50% (FR-15, 딱 50%는 묻지 않음)
+    / 금액 >= 공통 확인 금액(기본 10만 원)
+    남은 금액 초과 안내는 남은 금액을 드러내므로 넣지 않음(담당자 확인 필요)
+    / 하루 확인 횟수 > 상한(기본 150회) - 이때는 판단 없이 true
+    가능 · 불가 · 남은 금액 초과를 구분해 알리지 않음
+  end note
+  dom --> svc : 확인 필요 여부
+  svc -> alog : 측정 기록 추가(금액 확인, 고른 방법 순서) - 횟수 집계에도 씀
+  svc --> rt : 판단 결과(확인 필요 여부)
+  rt --> gw : 200 {needsConfirm} (목표 · 합계 숫자 없음, Cache-Control: no-store)
+end
+deactivate svc
+deactivate rt
+
+== 3. 화면 이벤트 기록 (UFR-JOIN-100 문의 창구 열람 등) ==
+
+gw -> rt : POST /api/v1/invitations/{inviteToken}/events\n{event: ABUSE_CONTACT_OPENED} (v0.1 허용 목록)
+activate rt
+rt -> rt : 이벤트 이름 허용 목록 검사 (밖이면 422 {code: VALIDATION_FAILED})
+rt -> svc : 이벤트 기록(초대 토큰, 이벤트 이름)
+activate svc
+svc -> frepo : 초대 토큰으로 펀딩 ID 조회
+frepo --> svc : 펀딩 ID 또는 없음
+opt 펀딩 있음
+  svc -> alog : 측정 기록 추가(이벤트 이름, 시각, 펀딩 ID) 개인정보 없음
+end
+svc --> rt : 접수
+rt --> gw : 202 (펀딩 유무와 관계없이 같은 응답)
+deactivate svc
+deactivate rt
+
+@enduml

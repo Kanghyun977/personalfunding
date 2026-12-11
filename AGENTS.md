@@ -367,4 +367,11 @@ status
 - BACKEND_STACK: Python/FastAPI  
 - ORG: pf (입력값 "PF/wishmoa" → 이미지 이름 pf/wishmoa-{서비스}, 소문자 규칙 적용), ROOT: wishmoa  
 - CLOUD: AWS  
-- 마지막 완료 Phase/Step: Phase 0/Step 4  
+- 설계 아키텍처 패턴: member→Layered Architecture (DIP), funding→Layered Architecture (DIP), share→Layered Architecture (DIP) (Python/FastAPI 고정)  
+- 외부 연동 제공자: EXT-01 카카오 로그인, EXT-02 카카오 JavaScript SDK, EXT-03 AWS KMS, EXT-04 Amazon S3, EXT-05 CloudFront,  
+  EXT-06 SSM Parameter Store, EXT-07 Secrets Manager, EXT-08 RDS PostgreSQL, EXT-09 API Gateway REST+Lambda 인가자+WAF,  
+  EXT-10 ECR·EKS·GitHub Actions OIDC, EXT-11 Route 53+ACM+SNS. 크리덴셜 없음: 송금 앱, 링크 미리보기 수집기. LLM: v0.1 없음  
+- 마지막 완료 Phase/Step: Phase 4 완료 보고 (2026-12-11). HighLevel v0.3 리뷰 반영, 재리뷰 4명 승인(가디언은 2차 조건 문서 반영으로 충족).  
+  검증: PlantUML 46 · Mermaid 12 · swagger-cli 3 통과, 유저스토리 34개 API · 논리 아키텍처 추적 누락 0.  
+  담당자 판단 대기: high-level-architecture-review.md D1 ~ D7(EKS/ECS 예산, 목표 금액 역산 방지에 따른 기획 변경 등)  
+- design: Done

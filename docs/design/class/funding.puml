@@ -1,0 +1,1616 @@
+@startuml funding
+!theme mono
+
+title funding 서비스 - 상세 클래스 다이어그램 (Python/FastAPI, Layered Architecture + DIP)
+
+' 작성: 아키 (2026-12-11), /npd:design Phase 2/Step 3-3 2단계
+' 기준: docs/design/api/funding-api.yaml (31 operations, 시퀀스와 다르면 API 기준)
+'       docs/design/sequence/inner/funding-*.puml (17), docs/design/class/common-base.puml (복제 규약)
+' 표기 규칙
+' - 생성자: <<create>> {클래스명}(인자), 서비스 생성자 인자는 포트 타입만 사용
+' - 포트: interface {역할}Port <<Protocol>>, 메서드는 {abstract}
+' - 어댑터: 포트 실현 관계(..|>)
+' - DTO: <<pydantic>>, 엔티티 · 값 객체: <<dataclass>>, 함수 모음: <<module>>
+' - 의존 방향: presentation · infrastructure → application → domain
+' - API 기준 결정: Router는 API x-controller 값(FundingRouter · InvitationRouter · InternalRouter) 3개만 둠.
+'   시퀀스 참여자도 같은 3개 이름으로 맞춤(통합 검증 Phase 2/Step 3: 받을 곳 저장 → FundingRouter, 주기 작업 → InternalRouter)
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+' =====================================================================
+' domain : 순수 업무 규칙 (표준 라이브러리만 import)
+' =====================================================================
+package "funding.app.domain" {
+
+    package "model" {
+        enum FundingStatus {
+            DRAFT
+            OPEN
+            CLOSED_GOAL
+            CLOSED_DEADLINE
+            PAUSED
+            PURGED
+        }
+
+        enum FundingGrade {
+            NORMAL
+            HIGH
+            PREMIUM
+        }
+
+        enum ShortfallRule {
+            OWNER_COVERS
+            SWITCH_GIFT
+        }
+
+        enum SurplusRule {
+            SPEND_ON_GIFT
+            OWNER_RETURNS
+        }
+
+        enum AppliedRule {
+            SHORTFALL
+            SURPLUS
+            EXACT
+        }
+
+        enum FundingItem {
+            GIFT
+            TARGET
+            RECEIVER
+            RULES
+            DEADLINE
+        }
+
+        enum NextRoute {
+            FUNDING_HOME
+            CLOSED_CORRECTION
+            GIFT_CREATE
+        }
+
+        enum ReceiverType {
+            TRANSFER_LINK
+            BANK_ACCOUNT
+        }
+
+        enum ReceiverVisibility {
+            VISIBLE
+            HIDDEN
+        }
+
+        enum ReportKind {
+            FRIEND
+            OWNER_SHARE
+            MANUAL
+        }
+
+        enum ReportStatus {
+            ACTIVE
+            UNCONFIRMED
+        }
+
+        enum CorrectionKind {
+            FRIEND_EDIT
+            AMOUNT_FIX
+            UNCONFIRMED
+            MANUAL_ADD
+        }
+
+        class Funding <<dataclass>> {
+            + funding_id: str
+            + owner_member_id: str | None
+            + occasion: str
+            + owner_nickname: str
+            + status: FundingStatus
+            + gift: Gift | None
+            + target_amount: int | None
+            + expected_friend_count: int | None
+            + usual_gift_amount: int | None
+            + rules: FundingRules | None
+            + birthday: date | None
+            + deadline_at: datetime | None
+            + invite_token: str | None
+            + grade: FundingGrade | None
+            + total_reported: int
+            + friend_report_count: int
+            + created_at: datetime
+            + opened_at: datetime | None
+            + closed_at: datetime | None
+            + receipt_confirmed_at: datetime | None
+            + paused_at: datetime | None
+            + status_reason: str | None
+        }
+
+        class Gift <<dataclass>> {
+            + name: str
+            + price: int
+            + shop_url: str | None
+            + photo_key: str | None
+        }
+
+        class FundingRules <<dataclass>> {
+            + shortfall_rule: ShortfallRule
+            + surplus_rule: SurplusRule
+        }
+
+        class Report <<dataclass>> {
+            + report_id: str
+            + funding_id: str
+            + nickname: str
+            + amount: int
+            + original_amount: int | None
+            + kind: ReportKind
+            + status: ReportStatus
+            + reported_at: datetime
+            + corrected_at: datetime | None
+            + edit_count: int
+            + first_amount: int | None
+        }
+
+        class CorrectionRecord <<dataclass>> {
+            + report_id: str
+            + kind: CorrectionKind
+            + previous_amount: int | None
+            + new_amount: int | None
+            + recorded_at: datetime
+        }
+
+        class ReportTotals <<dataclass>> {
+            + friend_total: int
+            + owner_share: int
+            + manual_total: int
+            + friend_count: int
+            + friend_first_total: int
+            + total(): int
+            + friend_view_total(exclude: Report | None): int
+        }
+
+        class Receiver <<dataclass>> {
+            + funding_id: str
+            + receiver_type: ReceiverType
+            + cipher_text: str
+            + visibility: ReceiverVisibility
+            + delete_due_at: datetime | None
+        }
+
+        class ReceiverSecret <<dataclass>> {
+            + receiver_type: ReceiverType
+            + transfer_link: str | None
+            + bank_code: str | None
+            + account_number: str | None
+            + holder_name: str | None
+        }
+
+        class ReceiverSummary <<dataclass>> {
+            + receiver_type: ReceiverType
+            + masked_value: str
+        }
+
+        class OwnerFundingStats <<dataclass>> {
+            + active_count: int
+            + last_birthday_opened_at: datetime | None
+            + draft: Funding | None
+        }
+
+        class PolicyLimits <<dataclass>> {
+            + target_min_amount: int
+            + target_max_amount: int
+            + active_funding_limit: int
+            + birthday_interval_days: int
+            + birthday_max_days: int
+            + participant_limit: int
+            + correction_days: int
+            + receiver_delete_days: int
+            + report_retention_days: int
+            + job_batch_size: int
+            + confirm_floor_amount: int
+            + amount_check_daily_limit: int
+            + report_edit_limit: int
+        }
+
+        class LinkSettings <<dataclass>> {
+            + invite_base_url: str
+            + photo_base_url: str
+        }
+
+        class BurdenEstimate <<dataclass>> {
+            + target_amount: int
+            + friend_count: int
+            + per_person_raw: int
+            + per_person: int
+            + over_usual_gift: bool
+        }
+
+        class AmountCheck <<dataclass>> {
+            + needs_confirm: bool
+        }
+
+        class OwnerView <<dataclass>> {
+            + progress_percent: int
+            + per_person_amount: int | None
+            + missing_items: list[FundingItem]
+            + applied_rule: AppliedRule | None
+            + correction_until: datetime | None
+            + correctable: bool
+        }
+
+        class InvitationView <<dataclass>> {
+            + display_status: FundingStatus
+            + progress_percent: int
+            + recommended_amounts: list[int]
+            + applied_rule: AppliedRule | None
+        }
+
+        class PublicSummary <<dataclass>> {
+            + funding_id: str
+            + owner_member_id: str | None
+            + invite_token: str | None
+            + gift_name: str | None
+            + photo_key: str | None
+            + status: FundingStatus
+            + applied_rule_value: str | None
+        }
+
+        class PhotoKeyState <<dataclass>> {
+            + photo_key: str
+            + referenced: bool
+            + funding_ids: list[str]
+            + funding_status: FundingStatus | None
+            + deleted: bool
+        }
+
+        class FundingExistence <<dataclass>> {
+            + funding_id: str
+            + exists: bool
+            + status: FundingStatus | None
+        }
+
+        class RuleViolation {
+            + code: str
+            + <<create>> RuleViolation(code: str)
+        }
+    }
+
+    class funding_rules <<module>> {
+        + ensure_owner(funding: Funding | None, member_id: str): Funding
+        + ensure_draft(funding: Funding): None
+        + validate_gift(gift: Gift): Gift
+        + default_target_amount(price: int): int
+        + validate_target(target_amount: int, limits: PolicyLimits): int
+        + estimate_burden(target_amount: int, friend_count: int, usual_gift_amount: int | None): BurdenEstimate
+        + validate_deadline(birthday: date, deadline_at: datetime, now: datetime, limits: PolicyLimits): None
+        + check_open_limit(stats: OwnerFundingStats, now: datetime, limits: PolicyLimits): None
+        + find_missing_items(funding: Funding, receiver_exists: bool): list[FundingItem]
+        + check_ready_to_open(funding: Funding, receiver_exists: bool, rule_acknowledged: bool, now: datetime, limits: PolicyLimits): None
+        + decide_grade(target_amount: int): FundingGrade
+        + effective_status(funding: Funding, now: datetime): FundingStatus
+        + progress_percent(total: int, target: int, cap_at_100: bool): int
+        + friend_progress_step(friend_view_total: int, target: int, status: FundingStatus): int
+        + decide_applied_rule(funding: Funding): AppliedRule | None
+        + correction_until(funding: Funding, limits: PolicyLimits): datetime | None
+        + is_correctable(funding: Funding, now: datetime, limits: PolicyLimits): bool
+        + build_owner_view(funding: Funding, receiver_exists: bool, now: datetime, limits: PolicyLimits): OwnerView
+        + decide_next_route(funding: Funding | None, now: datetime, limits: PolicyLimits): NextRoute
+        + check_receipt_confirmable(funding: Funding, now: datetime, limits: PolicyLimits): None
+        + check_pause(funding: Funding): None
+        + check_resume(funding: Funding, now: datetime): None
+        + build_public_summary(funding: Funding): PublicSummary
+        + classify_photo_keys(photo_keys: list[str], fundings: list[Funding]): list[PhotoKeyState]
+        + classify_fundings(funding_ids: list[str], fundings: list[Funding]): list[FundingExistence]
+    }
+
+    class participation_rules <<module>> {
+        + validate_nickname(nickname: str): str
+        + check_reportable(funding: Funding, now: datetime): None
+        + validate_report(nickname: str, amount: int, funding: Funding, limits: PolicyLimits): None
+        + add_to_total(total: int, amount: int): int
+        + recalculate_total(total: int, previous_amount: int, new_amount: int): int
+        + is_goal_reached(total: int, target: int): bool
+        + is_editable(funding: Funding, now: datetime): bool
+        + check_edit_count(report: Report, limits: PolicyLimits): None
+        + validate_amount_range(amount: int, limits: PolicyLimits): None
+        + check_amount(amount: int, funding: Funding, recent_check_count: int, limits: PolicyLimits): AmountCheck
+        + recommend_amounts(funding: Funding): list[int]
+        + build_invitation_view(funding: Funding, friend_view_total: int, now: datetime): InvitationView
+        + validate_owner_share(amount: int, target: int): None
+        + check_correctable(funding: Funding, now: datetime, limits: PolicyLimits): None
+        + validate_correction(kind: CorrectionKind, amount: int | None, target: int): None
+        + amount_ratio(amount: int, funding: Funding): Decimal
+    }
+
+    class receiver_rules <<module>> {
+        + BANK_NAMES: dict[str, str]
+        + validate_receiver(secret: ReceiverSecret, owner_confirmed: bool | None): ReceiverSecret
+        + mask(secret: ReceiverSecret): str
+        + check_revealable(funding: Funding, receiver: Receiver | None, now: datetime): None
+        + pick_reveal_value(secret: ReceiverSecret): ReceiverSecret
+        + bank_name(bank_code: str): str
+        + delete_due_at(closed_at: datetime, limits: PolicyLimits): datetime
+    }
+}
+
+' =====================================================================
+' application : DTO(models.py) · 포트(ports.py) · 서비스
+' =====================================================================
+package "funding.app.application" {
+
+    package "models" {
+        class FundingError {
+            + code: str
+            + message: str
+            + status_code: int
+            {static} + STATUS_BY_CODE: dict[str, int]
+            + <<create>> FundingError(code: str, message: str, status_code: int)
+            {static} + from_violation(violation: RuleViolation): FundingError
+        }
+
+        class CamelModel <<pydantic>> {
+            + model_config: ConfigDict
+        }
+
+        class ErrorResponse <<pydantic>> {
+            + code: str
+            + message: str
+            + missing_fields: list[FundingItem] | None
+        }
+
+        class ActivityLogEntry <<dataclass>> {
+            + event_name: str
+            + occurred_at: datetime
+            + funding_id: str | None
+            + step: str | None
+            + choice: str | None
+            + amount: Decimal | None
+        }
+
+        class RulesSummary <<pydantic>> {
+            + shortfall_rule: ShortfallRule
+            + surplus_rule: SurplusRule
+            + applied_rule: AppliedRule | None
+        }
+
+        class FundingCreateRequest <<pydantic>> {
+            + occasion: Literal["BIRTHDAY"]
+            + owner_nickname: str
+        }
+
+        class FundingCreateResponse <<pydantic>> {
+            + funding_id: str
+            + status: FundingStatus
+        }
+
+        class GiftUpdateRequest <<pydantic>> {
+            + name: str
+            + price: int
+            + shop_url: str | None
+            + photo_key: str | None
+        }
+
+        class GiftResponse <<pydantic>> {
+            + name: str
+            + price: int
+            + shop_url: str | None
+            + photo_key: str | None
+            + photo_url: str | None
+            + default_target_amount: int
+        }
+
+        class BurdenEstimateResponse <<pydantic>> {
+            + target_amount: int
+            + friend_count: int
+            + per_person_amount_raw: int
+            + per_person_amount: int
+            + guide_code: Literal["OVER_USUAL_GIFT"] | None
+        }
+
+        class TargetUpdateRequest <<pydantic>> {
+            + target_amount: int
+            + expected_friend_count: int | None
+        }
+
+        class TargetResponse <<pydantic>> {
+            + target_amount: int
+            + expected_friend_count: int | None
+            + min_amount: int
+            + max_amount: int
+        }
+
+        class ReceiverUpdateRequest <<pydantic>> {
+            + type: ReceiverType
+            + transfer_link: str | None
+            + owner_confirmed: bool | None
+            + bank_code: str | None
+            + account_number: str | None
+            + holder_name: str | None
+        }
+
+        class ReceiverSummaryResponse <<pydantic>> {
+            + type: ReceiverType
+            + masked_value: str
+        }
+
+        class RulesUpdateRequest <<pydantic>> {
+            + shortfall_rule: ShortfallRule
+            + surplus_rule: SurplusRule
+        }
+
+        class RulesResponse <<pydantic>> {
+            + shortfall_rule: ShortfallRule
+            + surplus_rule: SurplusRule
+        }
+
+        class DeadlineUpdateRequest <<pydantic>> {
+            + birthday: date
+            + deadline_at: datetime
+        }
+
+        class DeadlineResponse <<pydantic>> {
+            + birthday: date
+            + deadline_at: datetime
+        }
+
+        class FundingOpenRequest <<pydantic>> {
+            + rule_acknowledged: bool
+        }
+
+        class FundingOpenResponse <<pydantic>> {
+            + funding_id: str
+            + status: FundingStatus
+            + invite_token: str
+            + invite_url: str
+            + grade: FundingGrade
+            + opened_at: datetime
+        }
+
+        class OwnerGift <<pydantic>> {
+            + name: str | None
+            + price: int | None
+            + shop_url: str | None
+            + photo_key: str | None
+            + photo_url: str | None
+        }
+
+        class FundingOwnerResponse <<pydantic>> {
+            + funding_id: str
+            + status: FundingStatus
+            + gift: OwnerGift | None
+            + target_amount: int | None
+            + expected_friend_count: int | None
+            + per_person_amount: int | None
+            + total_reported: int
+            + progress_percent: int
+            + owner_contribution: int | None
+            + cheer_count: int
+            + cheerer_nicknames: list[str]
+            + rules: RulesSummary | None
+            + birthday: date | None
+            + deadline_at: datetime | None
+            + grade: FundingGrade | None
+            + invite_url: str | None
+            + receiver: ReceiverSummaryResponse | None
+            + missing_items: list[FundingItem]
+            + closed_at: datetime | None
+            + correction_until: datetime | None
+            + correctable: bool
+            + receipt_confirmed_at: datetime | None
+        }
+
+        class OwnerContributionRequest <<pydantic>> {
+            + amount: int
+        }
+
+        class OwnerContributionResponse <<pydantic>> {
+            + owner_contribution: int
+            + total_reported: int
+            + progress_percent: int
+            + status: FundingStatus
+        }
+
+        class ReportItem <<pydantic>> {
+            + report_id: str
+            + nickname: str
+            + amount: int
+            + original_amount: int | None
+            + kind: ReportKind
+            + status: ReportStatus
+            + reported_at: datetime
+            + corrected_at: datetime | None
+        }
+
+        class FundingReportListResponse <<pydantic>> {
+            + items: list[ReportItem]
+            + total_reported: int
+            + target_amount: int
+            + progress_percent: int
+            + unconfirmed_count: int
+            + correctable: bool
+            + correction_until: datetime | None
+            + rules: RulesSummary
+        }
+
+        class CorrectionCreateRequest <<pydantic>> {
+            + type: Literal["AMOUNT_FIX", "UNCONFIRMED"]
+            + amount: int | None
+        }
+
+        class CorrectionResponse <<pydantic>> {
+            + report: ReportItem
+            + total_reported: int
+            + progress_percent: int
+            + rules: RulesSummary
+        }
+
+        class ManualDepositCreateRequest <<pydantic>> {
+            + nickname: str
+            + amount: int
+        }
+
+        class ManualDepositResponse <<pydantic>> {
+            + report_id: str
+            + kind: ReportKind
+            + total_reported: int
+            + progress_percent: int
+            + rules: RulesSummary
+        }
+
+        class ReceiptConfirmationResponse <<pydantic>> {
+            + receipt_confirmed_at: datetime
+            + receiver_deleted: bool
+            + rules: RulesSummary
+            + survey_link_code: str | None
+        }
+
+        class InvitationGift <<pydantic>> {
+            + name: str
+            + photo_url: str | None
+            + shop_url: str | None
+        }
+
+        class InvitationSummaryResponse <<pydantic>> {
+            + status: InvitationStatus
+            + owner_nickname: str
+            + gift: InvitationGift
+            + progress_percent: int
+            + cheer_count: int
+            + rules: RulesSummary
+            + deadline_at: datetime
+            + recommended_amounts: list[int]
+        }
+
+        class AmountCheckRequest <<pydantic>> {
+            + amount: int
+            + method: Literal["RECOMMENDED_1", "RECOMMENDED_2", "RECOMMENDED_3", "CUSTOM"]
+        }
+
+        class AmountCheckResponse <<pydantic>> {
+            + needs_confirm: bool
+        }
+
+        class InvitationReceiverResponse <<pydantic>> {
+            + type: ReceiverType
+            + transfer_link: str | None
+            + bank_code: str | None
+            + bank_name: str | None
+            + account_number: str | None
+            + holder_name: str | None
+            + holder_name_notice_code: Literal["OWNER_ENTERED_NAME"] | None
+            + guide_code: Literal["CHECK_BEFORE_TRANSFER"] | None
+        }
+
+        class ReportCreateRequest <<pydantic>> {
+            + report_id: str
+            + nickname: str
+            + amount: int
+        }
+
+        class ReportCreateResponse <<pydantic>> {
+            + report_id: str
+            + edit_token: str
+            + progress_percent: int
+            + cheer_count: int
+            + closed: bool
+        }
+
+        class MyReportResponse <<pydantic>> {
+            + report_id: str
+            + nickname: str
+            + amount: int
+            + editable: bool
+        }
+
+        class ReportUpdateRequest <<pydantic>> {
+            + nickname: str
+            + amount: int
+        }
+
+        class ReportUpdateResponse <<pydantic>> {
+            + report_id: str
+            + progress_percent: int
+            + closed: bool
+        }
+
+        class InvitationEventRequest <<pydantic>> {
+            + event: Literal["ABUSE_CONTACT_OPENED"]
+        }
+
+        class ActiveFundingResponse <<pydantic>> {
+            + funding_id: str | None
+            + status: FundingStatus | None
+            + next_route: NextRoute
+        }
+
+        class PublicSummaryResponse <<pydantic>> {
+            + funding_id: str
+            + owner_member_id: str | None
+            + invite_token: str | None
+            + gift_name: str | None
+            + photo_key: str | None
+            + status: FundingStatus
+            + applied_rule: Literal["OWNER_COVERS", "SWITCH_GIFT", "SPEND_ON_GIFT", "OWNER_RETURNS"] | None
+        }
+
+        class PhotoKeyStatusRequest <<pydantic>> {
+            + photo_keys: list[str]
+            + funding_ids: list[str] | None
+        }
+
+        class PhotoKeyStatusItem <<pydantic>> {
+            + photo_key: str
+            + referenced: bool
+            + funding_ids: list[str]
+            + funding_status: FundingStatus | None
+            + deleted: bool | None
+        }
+
+        class FundingExistenceItem <<pydantic>> {
+            + funding_id: str
+            + exists: bool
+            + status: FundingStatus | None
+        }
+
+        class PhotoKeyStatusResponse <<pydantic>> {
+            + items: list[PhotoKeyStatusItem]
+            + fundings: list[FundingExistenceItem]
+        }
+
+        class MemberDeletionRequest <<pydantic>> {
+            + member_id: str
+        }
+
+        class MemberDeletionResponse <<pydantic>> {
+            + deleted_funding_ids: list[str]
+            + deleted_count: int
+        }
+
+        class FundingStatusChangeRequest <<pydantic>> {
+            + reason_code: Literal["IMPERSONATION_SUSPECTED", "FRAUD_REPORTED", "OWNER_INQUIRY_RESOLVED", "MISTAKEN_PAUSE", "OTHER"]
+            + memo: str | None
+        }
+
+        class FundingStatusChangeResponse <<pydantic>> {
+            + funding_id: str
+            + status: FundingStatus
+            + changed_at: datetime
+        }
+
+        class CloseExpiredJobResponse <<pydantic>> {
+            + closed_count: int
+        }
+
+        class PurgeReceiversJobResponse <<pydantic>> {
+            + deleted_count: int
+        }
+
+        class PurgeExpiredJobResponse <<pydantic>> {
+            + purged_count: int
+        }
+    }
+
+    package "ports" {
+        interface FundingRepositoryPort <<Protocol>> {
+            {abstract} + create_draft(member_id: str, occasion: str, owner_nickname: str, now: datetime): Funding
+            {abstract} + find_by_id(funding_id: str, for_update: bool): Funding | None
+            {abstract} + find_by_invite_token(invite_token: str, for_update: bool): Funding | None
+            {abstract} + find_owner_stats(member_id: str): OwnerFundingStats
+            {abstract} + find_latest_by_member(member_id: str): Funding | None
+            {abstract} + find_all_by_member_for_update(member_id: str): list[Funding]
+            {abstract} + find_by_photo_keys(photo_keys: list[str]): list[Funding]
+            {abstract} + find_by_ids(funding_ids: list[str]): list[Funding]
+            {abstract} + save(funding: Funding): None
+            {abstract} + close_expired(now: datetime, limit: int): list[Funding]
+            {abstract} + find_purgeable_ids(cutoff: datetime, limit: int): list[str]
+            {abstract} + purge_identifiers(funding_ids: list[str], now: datetime): int
+            {abstract} + delete_by_ids(funding_ids: list[str]): int
+        }
+
+        interface ReportRepositoryPort <<Protocol>> {
+            {abstract} + find(report_id: str, funding_id: str): Report | None
+            {abstract} + add(report: Report, record: CorrectionRecord | None): None
+            {abstract} + update(report: Report, record: CorrectionRecord): None
+            {abstract} + upsert_owner_share(funding_id: str, amount: int, now: datetime): None
+            {abstract} + list_by_funding(funding_id: str): list[Report]
+            {abstract} + list_cheerer_nicknames(funding_id: str): list[str]
+            {abstract} + aggregate(funding_id: str): ReportTotals
+            {abstract} + count_unconfirmed(funding_id: str): int
+            {abstract} + delete_by_funding_ids(funding_ids: list[str]): int
+        }
+
+        interface ReceiverRepositoryPort <<Protocol>> {
+            {abstract} + save(receiver: Receiver): None
+            {abstract} + find(funding_id: str): Receiver | None
+            {abstract} + find_summary(funding_id: str): ReceiverSummary | None
+            {abstract} + exists(funding_id: str): bool
+            {abstract} + hide(funding_ids: list[str], delete_due_at: datetime | None): None
+            {abstract} + show(funding_id: str): None
+            {abstract} + delete(funding_id: str): bool
+            {abstract} + delete_due(now: datetime, limit: int): int
+            {abstract} + delete_by_funding_ids(funding_ids: list[str]): int
+        }
+
+        interface PolicyConfigPort <<Protocol>> {
+            {abstract} + get_limits(): PolicyLimits
+            {abstract} + get_links(): LinkSettings
+        }
+
+        interface KeyCipherPort <<Protocol>> {
+            {abstract} + encrypt(secret: ReceiverSecret): str
+            {abstract} + decrypt(cipher_text: str): ReceiverSecret
+        }
+
+        interface EditTokenPort <<Protocol>> {
+            {abstract} + issue(report_id: str): str
+            {abstract} + verify(report_id: str, edit_token: str): bool
+        }
+
+        interface TokenGeneratorPort <<Protocol>> {
+            {abstract} + new_invite_token(): str
+        }
+
+        interface ClockPort <<Protocol>> {
+            {abstract} + now(): datetime
+        }
+
+        interface UnitOfWorkPort <<Protocol>> {
+            {abstract} + begin(): None
+            {abstract} + commit(): None
+            {abstract} + rollback(): None
+        }
+
+        interface ActivityLogPort <<Protocol>> {
+            {abstract} + append(entry: ActivityLogEntry): None
+            {abstract} + count_recent(funding_id: str, event_name: str, since: datetime): int
+        }
+    }
+
+    package "services" {
+        class FundingService {
+            - fundings: FundingRepositoryPort
+            - reports: ReportRepositoryPort
+            - receivers: ReceiverRepositoryPort
+            - policy: PolicyConfigPort
+            - tokens: TokenGeneratorPort
+            - clock: ClockPort
+            - uow: UnitOfWorkPort
+            - activity_log: ActivityLogPort
+            + <<create>> FundingService(fundings: FundingRepositoryPort, reports: ReportRepositoryPort, receivers: ReceiverRepositoryPort, policy: PolicyConfigPort, tokens: TokenGeneratorPort, clock: ClockPort, uow: UnitOfWorkPort, activity_log: ActivityLogPort)
+            + create_draft(member_id: str, request: FundingCreateRequest): tuple[FundingCreateResponse, bool]
+            + update_gift(member_id: str, funding_id: str, request: GiftUpdateRequest): GiftResponse
+            + estimate_burden(member_id: str, funding_id: str, target_amount: int, friend_count: int, usual_gift_amount: int | None): BurdenEstimateResponse
+            + update_target(member_id: str, funding_id: str, request: TargetUpdateRequest): TargetResponse
+            + update_rules(member_id: str, funding_id: str, request: RulesUpdateRequest): RulesResponse
+            + update_deadline(member_id: str, funding_id: str, request: DeadlineUpdateRequest): DeadlineResponse
+            + open_funding(member_id: str, funding_id: str, request: FundingOpenRequest): FundingOpenResponse
+            + confirm_receipt(member_id: str, funding_id: str): ReceiptConfirmationResponse
+            + pause_funding(funding_id: str, operator_id: str, request: FundingStatusChangeRequest): FundingStatusChangeResponse
+            + resume_funding(funding_id: str, operator_id: str, request: FundingStatusChangeRequest): FundingStatusChangeResponse
+            - _load_owned(member_id: str, funding_id: str, for_update: bool): Funding
+            - _run_in_transaction(work: Callable[[], T]): T
+            - _to_open_response(funding: Funding, links: LinkSettings): FundingOpenResponse
+        }
+
+        class FundingQueryService {
+            - fundings: FundingRepositoryPort
+            - reports: ReportRepositoryPort
+            - receivers: ReceiverRepositoryPort
+            - policy: PolicyConfigPort
+            - clock: ClockPort
+            + <<create>> FundingQueryService(fundings: FundingRepositoryPort, reports: ReportRepositoryPort, receivers: ReceiverRepositoryPort, policy: PolicyConfigPort, clock: ClockPort)
+            + get_owner_funding(member_id: str, funding_id: str): FundingOwnerResponse
+            + get_active_funding(member_id: str): ActiveFundingResponse
+            + get_public_summary_by_invite_token(invite_token: str): PublicSummaryResponse
+            + get_public_summary_by_funding_id(funding_id: str): PublicSummaryResponse
+            + get_photo_key_status(request: PhotoKeyStatusRequest): PhotoKeyStatusResponse
+            - _to_owner_response(funding: Funding, view: OwnerView, totals: ReportTotals, nicknames: list[str], receiver: ReceiverSummary | None, links: LinkSettings): FundingOwnerResponse
+        }
+
+        class InvitationService {
+            - fundings: FundingRepositoryPort
+            - reports: ReportRepositoryPort
+            - edit_tokens: EditTokenPort
+            - policy: PolicyConfigPort
+            - clock: ClockPort
+            - activity_log: ActivityLogPort
+            + <<create>> InvitationService(fundings: FundingRepositoryPort, reports: ReportRepositoryPort, edit_tokens: EditTokenPort, policy: PolicyConfigPort, clock: ClockPort, activity_log: ActivityLogPort)
+            + get_summary(invite_token: str, report_id: str | None, edit_token: str | None): InvitationSummaryResponse
+            + check_amount(invite_token: str, request: AmountCheckRequest): AmountCheckResponse
+            + record_event(invite_token: str, request: InvitationEventRequest): None
+            - _load_visible(invite_token: str): Funding
+        }
+
+        class ParticipationService {
+            - fundings: FundingRepositoryPort
+            - reports: ReportRepositoryPort
+            - receivers: ReceiverRepositoryPort
+            - policy: PolicyConfigPort
+            - edit_tokens: EditTokenPort
+            - clock: ClockPort
+            - uow: UnitOfWorkPort
+            - activity_log: ActivityLogPort
+            + <<create>> ParticipationService(fundings: FundingRepositoryPort, reports: ReportRepositoryPort, receivers: ReceiverRepositoryPort, policy: PolicyConfigPort, edit_tokens: EditTokenPort, clock: ClockPort, uow: UnitOfWorkPort, activity_log: ActivityLogPort)
+            + create_report(invite_token: str, request: ReportCreateRequest): tuple[ReportCreateResponse, bool]
+            + get_my_report(invite_token: str, report_id: str, edit_token: str): MyReportResponse
+            + update_my_report(invite_token: str, report_id: str, edit_token: str, request: ReportUpdateRequest): ReportUpdateResponse
+            + put_owner_contribution(member_id: str, funding_id: str, request: OwnerContributionRequest): OwnerContributionResponse
+            - _close_on_goal(funding: Funding, now: datetime, limits: PolicyLimits): None
+            - _verify_edit_token(report_id: str, edit_token: str): None
+        }
+
+        class CorrectionService {
+            - fundings: FundingRepositoryPort
+            - reports: ReportRepositoryPort
+            - policy: PolicyConfigPort
+            - clock: ClockPort
+            - uow: UnitOfWorkPort
+            - activity_log: ActivityLogPort
+            + <<create>> CorrectionService(fundings: FundingRepositoryPort, reports: ReportRepositoryPort, policy: PolicyConfigPort, clock: ClockPort, uow: UnitOfWorkPort, activity_log: ActivityLogPort)
+            + list_reports(member_id: str, funding_id: str): FundingReportListResponse
+            + correct_report(member_id: str, funding_id: str, report_id: str, request: CorrectionCreateRequest): CorrectionResponse
+            + add_manual_deposit(member_id: str, funding_id: str, request: ManualDepositCreateRequest): ManualDepositResponse
+            - _rules_summary(funding: Funding): RulesSummary
+        }
+
+        class ReceiverService {
+            - fundings: FundingRepositoryPort
+            - receivers: ReceiverRepositoryPort
+            - cipher: KeyCipherPort
+            - policy: PolicyConfigPort
+            - clock: ClockPort
+            - activity_log: ActivityLogPort
+            + <<create>> ReceiverService(fundings: FundingRepositoryPort, receivers: ReceiverRepositoryPort, cipher: KeyCipherPort, policy: PolicyConfigPort, clock: ClockPort, activity_log: ActivityLogPort)
+            + save_receiver(member_id: str, funding_id: str, request: ReceiverUpdateRequest): ReceiverSummaryResponse
+            + get_for_invitation(invite_token: str): InvitationReceiverResponse
+        }
+
+        class FundingJobService {
+            - fundings: FundingRepositoryPort
+            - reports: ReportRepositoryPort
+            - receivers: ReceiverRepositoryPort
+            - policy: PolicyConfigPort
+            - clock: ClockPort
+            - uow: UnitOfWorkPort
+            - activity_log: ActivityLogPort
+            + <<create>> FundingJobService(fundings: FundingRepositoryPort, reports: ReportRepositoryPort, receivers: ReceiverRepositoryPort, policy: PolicyConfigPort, clock: ClockPort, uow: UnitOfWorkPort, activity_log: ActivityLogPort)
+            + close_expired(): CloseExpiredJobResponse
+            + purge_expired_receivers(): PurgeReceiversJobResponse
+            + purge_expired_fundings(): PurgeExpiredJobResponse
+        }
+
+        class FundingRetentionService {
+            - fundings: FundingRepositoryPort
+            - reports: ReportRepositoryPort
+            - receivers: ReceiverRepositoryPort
+            - uow: UnitOfWorkPort
+            - activity_log: ActivityLogPort
+            + <<create>> FundingRetentionService(fundings: FundingRepositoryPort, reports: ReportRepositoryPort, receivers: ReceiverRepositoryPort, uow: UnitOfWorkPort, activity_log: ActivityLogPort)
+            + delete_member_fundings(request: MemberDeletionRequest): MemberDeletionResponse
+        }
+    }
+}
+
+' =====================================================================
+' infrastructure : 포트 구현 어댑터 · 설정 · 로깅
+' =====================================================================
+package "funding.app.infrastructure" {
+    class Settings <<dataclass>> {
+        + service_name: str
+        + app_env: str
+        + log_level: str
+        + db_dsn: str
+        + db_schema: str
+        + internal_token: str
+        + kms_key_id: str
+        + edit_token_secret: str
+        + policy_parameter_prefix: str
+        + policy_cache_seconds: int
+        + invite_base_url: str
+        + photo_base_url: str
+    }
+
+    class settings_loader <<module>> {
+        + load_settings(): Settings
+    }
+
+    class PersonalDataMaskingFilter {
+        - patterns: list[Pattern]
+        + <<create>> PersonalDataMaskingFilter(patterns: list[Pattern])
+        + filter(record: LogRecord): bool
+        - _mask(text: str): str
+    }
+
+    class logging_setup <<module>> {
+        + DEFAULT_MASK_PATTERNS: list[Pattern]
+        + configure_logging(settings: Settings): None
+    }
+
+    class SystemClock {
+        + <<create>> SystemClock()
+        + now(): datetime
+    }
+
+    class SqlUnitOfWork {
+        - connection_factory: Callable
+        - connection: Connection | None
+        + <<create>> SqlUnitOfWork(connection_factory: Callable)
+        + begin(): None
+        + commit(): None
+        + rollback(): None
+        + current_connection(): Connection
+    }
+
+    class SqlFundingRepository {
+        - connection_provider: Callable
+        - schema: str
+        + <<create>> SqlFundingRepository(connection_provider: Callable, schema: str)
+        + create_draft(member_id: str, occasion: str, owner_nickname: str, now: datetime): Funding
+        + find_by_id(funding_id: str, for_update: bool): Funding | None
+        + find_by_invite_token(invite_token: str, for_update: bool): Funding | None
+        + find_owner_stats(member_id: str): OwnerFundingStats
+        + find_latest_by_member(member_id: str): Funding | None
+        + find_all_by_member_for_update(member_id: str): list[Funding]
+        + find_by_photo_keys(photo_keys: list[str]): list[Funding]
+        + find_by_ids(funding_ids: list[str]): list[Funding]
+        + save(funding: Funding): None
+        + close_expired(now: datetime, limit: int): list[Funding]
+        + find_purgeable_ids(cutoff: datetime, limit: int): list[str]
+        + purge_identifiers(funding_ids: list[str], now: datetime): int
+        + delete_by_ids(funding_ids: list[str]): int
+        - _to_funding(row: Mapping): Funding
+    }
+
+    class SqlReportRepository {
+        - connection_provider: Callable
+        - schema: str
+        + <<create>> SqlReportRepository(connection_provider: Callable, schema: str)
+        + find(report_id: str, funding_id: str): Report | None
+        + add(report: Report, record: CorrectionRecord | None): None
+        + update(report: Report, record: CorrectionRecord): None
+        + upsert_owner_share(funding_id: str, amount: int, now: datetime): None
+        + list_by_funding(funding_id: str): list[Report]
+        + list_cheerer_nicknames(funding_id: str): list[str]
+        + aggregate(funding_id: str): ReportTotals
+        + count_unconfirmed(funding_id: str): int
+        + delete_by_funding_ids(funding_ids: list[str]): int
+        - _to_report(row: Mapping): Report
+    }
+
+    class SqlReceiverRepository {
+        - connection_provider: Callable
+        - schema: str
+        + <<create>> SqlReceiverRepository(connection_provider: Callable, schema: str)
+        + save(receiver: Receiver): None
+        + find(funding_id: str): Receiver | None
+        + find_summary(funding_id: str): ReceiverSummary | None
+        + exists(funding_id: str): bool
+        + hide(funding_ids: list[str], delete_due_at: datetime | None): None
+        + show(funding_id: str): None
+        + delete(funding_id: str): bool
+        + delete_due(now: datetime, limit: int): int
+        + delete_by_funding_ids(funding_ids: list[str]): int
+    }
+
+    class SqlActivityLogRepository {
+        - connection_provider: Callable
+        - schema: str
+        + <<create>> SqlActivityLogRepository(connection_provider: Callable, schema: str)
+        + append(entry: ActivityLogEntry): None
+        + count_recent(funding_id: str, event_name: str, since: datetime): int
+    }
+
+    class ConfigStorePolicyConfig {
+        - client_factory: Callable
+        - parameter_prefix: str
+        - cache_seconds: int
+        - links: LinkSettings
+        - cached: PolicyLimits | None
+        - cached_at: float | None
+        + <<create>> ConfigStorePolicyConfig(client_factory: Callable, parameter_prefix: str, cache_seconds: int, links: LinkSettings)
+        + get_limits(): PolicyLimits
+        + get_links(): LinkSettings
+        - _load(): PolicyLimits
+    }
+
+    class KeyManagementCipher {
+        - key_id: str
+        - client_factory: Callable
+        + <<create>> KeyManagementCipher(key_id: str, client_factory: Callable)
+        + encrypt(secret: ReceiverSecret): str
+        + decrypt(cipher_text: str): ReceiverSecret
+    }
+
+    class HmacEditTokenSigner {
+        - secret: bytes
+        + <<create>> HmacEditTokenSigner(secret: bytes)
+        + issue(report_id: str): str
+        + verify(report_id: str, edit_token: str): bool
+    }
+
+    class SecureTokenGenerator {
+        + <<create>> SecureTokenGenerator()
+        + new_invite_token(): str
+    }
+}
+
+' =====================================================================
+' presentation : FastAPI 진입점 · 경로 함수(Router)
+' =====================================================================
+package "funding.app.presentation" {
+    class api <<module>> {
+        + create_app(services: FundingServices | None, guard: InternalTokenGuard | None): FastAPI
+    }
+
+    class error_handlers <<module>> {
+        + register_error_handlers(app: FastAPI, validation_code: str): None
+        + handle_service_error(request: Request, exc: FundingError): JSONResponse
+        + handle_validation_error(request: Request, exc: RequestValidationError): JSONResponse
+    }
+
+    class response_headers <<module>> {
+        + add_no_store_header(request: Request, call_next: Callable): Response
+    }
+
+    class security <<module>> {
+        + current_member_id(x_member_id: str | None): str
+    }
+
+    class InternalTokenGuard {
+        - expected_token: str
+        - error_code: str
+        + <<create>> InternalTokenGuard(expected_token: str, error_code: str)
+        + verify(x_internal_token: str | None): None
+    }
+
+    class FundingRouter <<module>> {
+        + create_funding(request: FundingCreateRequest, response: Response, member_id: str): FundingCreateResponse
+        + get_owner_funding(funding_id: str, member_id: str): FundingOwnerResponse
+        + update_gift(funding_id: str, request: GiftUpdateRequest, member_id: str): GiftResponse
+        + get_burden_estimate(funding_id: str, target_amount: int, friend_count: int, usual_gift_amount: int | None, member_id: str): BurdenEstimateResponse
+        + update_target(funding_id: str, request: TargetUpdateRequest, member_id: str): TargetResponse
+        + save_receiver(funding_id: str, request: ReceiverUpdateRequest, member_id: str): ReceiverSummaryResponse
+        + update_rules(funding_id: str, request: RulesUpdateRequest, member_id: str): RulesResponse
+        + update_deadline(funding_id: str, request: DeadlineUpdateRequest, member_id: str): DeadlineResponse
+        + open_funding(funding_id: str, request: FundingOpenRequest, idempotency_key: str | None, member_id: str): FundingOpenResponse
+        + put_owner_contribution(funding_id: str, request: OwnerContributionRequest, member_id: str): OwnerContributionResponse
+        + list_funding_reports(funding_id: str, member_id: str): FundingReportListResponse
+        + create_report_correction(funding_id: str, report_id: str, request: CorrectionCreateRequest, member_id: str): CorrectionResponse
+        + create_manual_deposit(funding_id: str, request: ManualDepositCreateRequest, member_id: str): ManualDepositResponse
+        + confirm_receipt(funding_id: str, idempotency_key: str | None, member_id: str): ReceiptConfirmationResponse
+    }
+
+    class InvitationRouter <<module>> {
+        + get_invitation_summary(invite_token: str, response: Response, x_report_id: str | None, x_edit_token: str | None): InvitationSummaryResponse
+        + check_contribution_amount(invite_token: str, request: AmountCheckRequest, response: Response): AmountCheckResponse
+        + get_invitation_receiver(invite_token: str, response: Response): InvitationReceiverResponse
+        + create_report(invite_token: str, request: ReportCreateRequest, response: Response): ReportCreateResponse
+        + get_my_report(invite_token: str, report_id: str, x_edit_token: str, response: Response): MyReportResponse
+        + update_my_report(invite_token: str, report_id: str, x_edit_token: str, request: ReportUpdateRequest, response: Response): ReportUpdateResponse
+        + record_invitation_event(invite_token: str, request: InvitationEventRequest, response: Response): None
+        - _add_no_index(response: Response): None
+    }
+
+    class InternalRouter <<module>> {
+        + get_active_funding(member_id: str): ActiveFundingResponse
+        + get_public_summary_by_invite_token(invite_token: str): PublicSummaryResponse
+        + get_public_summary_by_funding_id(funding_id: str): PublicSummaryResponse
+        + get_photo_key_status(request: PhotoKeyStatusRequest): PhotoKeyStatusResponse
+        + delete_member_fundings(request: MemberDeletionRequest): MemberDeletionResponse
+        + pause_funding(funding_id: str, x_operator_id: str, request: FundingStatusChangeRequest): FundingStatusChangeResponse
+        + resume_funding(funding_id: str, x_operator_id: str, request: FundingStatusChangeRequest): FundingStatusChangeResponse
+        + close_expired_fundings(): CloseExpiredJobResponse
+        + purge_expired_receivers(): PurgeReceiversJobResponse
+        + purge_expired_fundings(): PurgeExpiredJobResponse
+    }
+}
+
+' =====================================================================
+' bootstrap : 조립 지점
+' =====================================================================
+package "funding.app" {
+    class FundingServices <<dataclass>> {
+        + funding: FundingService
+        + query: FundingQueryService
+        + invitation: InvitationService
+        + participation: ParticipationService
+        + correction: CorrectionService
+        + receiver: ReceiverService
+        + job: FundingJobService
+        + retention: FundingRetentionService
+    }
+
+    class bootstrap <<module>> {
+        + create_services(): FundingServices
+        + create_internal_guard(settings: Settings): InternalTokenGuard
+    }
+}
+
+' =====================================================================
+' 관계
+' =====================================================================
+' ----- domain 내부 -----
+Funding *-- "0..1" Gift
+Funding *-- "0..1" FundingRules
+Funding --> FundingStatus
+Funding --> FundingGrade
+FundingRules --> ShortfallRule
+FundingRules --> SurplusRule
+Report --> ReportKind
+Report --> ReportStatus
+CorrectionRecord --> CorrectionKind
+CorrectionRecord ..> Report : 이력 대상
+Funding "1" o-- "0..*" Report : funding_id
+Funding "1" o-- "0..1" Receiver : funding_id
+Receiver --> ReceiverType
+Receiver --> ReceiverVisibility
+ReceiverSecret --> ReceiverType
+OwnerFundingStats o-- "0..1" Funding : draft
+OwnerView --> FundingItem
+OwnerView --> AppliedRule
+InvitationView --> FundingStatus
+PhotoKeyState --> FundingStatus
+FundingExistence --> FundingStatus
+
+funding_rules ..> Funding
+funding_rules ..> PolicyLimits
+funding_rules ..> OwnerFundingStats
+funding_rules ..> BurdenEstimate : creates
+funding_rules ..> OwnerView : creates
+funding_rules ..> PublicSummary : creates
+funding_rules ..> PhotoKeyState : creates
+funding_rules ..> FundingExistence : creates
+funding_rules ..> NextRoute
+funding_rules ..> RuleViolation : raises
+participation_rules ..> Funding
+participation_rules ..> AmountCheck : creates
+participation_rules ..> InvitationView : creates
+participation_rules ..> funding_rules : 진행률 · 상태 판단 재사용
+participation_rules ..> RuleViolation : raises
+receiver_rules ..> ReceiverSecret
+receiver_rules ..> Receiver
+receiver_rules ..> RuleViolation : raises
+
+' ----- application 내부 -----
+ErrorResponse --|> CamelModel
+RulesSummary --|> CamelModel
+FundingOwnerResponse --|> CamelModel
+InvitationSummaryResponse --|> CamelModel
+FundingOwnerResponse *-- OwnerGift
+FundingOwnerResponse *-- RulesSummary
+FundingOwnerResponse *-- ReceiverSummaryResponse
+FundingReportListResponse *-- "0..*" ReportItem
+FundingReportListResponse *-- RulesSummary
+CorrectionResponse *-- ReportItem
+ManualDepositResponse *-- RulesSummary
+ReceiptConfirmationResponse *-- RulesSummary
+InvitationSummaryResponse *-- InvitationGift
+InvitationSummaryResponse *-- RulesSummary
+PhotoKeyStatusResponse *-- "0..*" PhotoKeyStatusItem
+PhotoKeyStatusResponse *-- "0..*" FundingExistenceItem
+FundingError ..> RuleViolation : 변환
+ActivityLogPort ..> ActivityLogEntry : uses
+FundingRepositoryPort ..> Funding
+FundingRepositoryPort ..> OwnerFundingStats
+ReportRepositoryPort ..> Report
+ReportRepositoryPort ..> CorrectionRecord
+ReportRepositoryPort ..> ReportTotals
+ReceiverRepositoryPort ..> Receiver
+ReceiverRepositoryPort ..> ReceiverSummary
+KeyCipherPort ..> ReceiverSecret
+PolicyConfigPort ..> PolicyLimits
+PolicyConfigPort ..> LinkSettings
+
+' 서비스 → 포트 (연관: 생성자 주입)
+FundingService --> FundingRepositoryPort
+FundingService --> ReportRepositoryPort
+FundingService --> ReceiverRepositoryPort
+FundingService --> PolicyConfigPort
+FundingService --> TokenGeneratorPort
+FundingService --> ClockPort
+FundingService --> UnitOfWorkPort
+FundingService --> ActivityLogPort
+FundingQueryService --> FundingRepositoryPort
+FundingQueryService --> ReportRepositoryPort
+FundingQueryService --> ReceiverRepositoryPort
+FundingQueryService --> PolicyConfigPort
+FundingQueryService --> ClockPort
+InvitationService --> FundingRepositoryPort
+InvitationService --> ReportRepositoryPort
+InvitationService --> EditTokenPort
+InvitationService --> PolicyConfigPort
+InvitationService --> ClockPort
+InvitationService --> ActivityLogPort
+ParticipationService --> FundingRepositoryPort
+ParticipationService --> ReportRepositoryPort
+ParticipationService --> ReceiverRepositoryPort
+ParticipationService --> PolicyConfigPort
+ParticipationService --> EditTokenPort
+ParticipationService --> ClockPort
+ParticipationService --> UnitOfWorkPort
+ParticipationService --> ActivityLogPort
+CorrectionService --> FundingRepositoryPort
+CorrectionService --> ReportRepositoryPort
+CorrectionService --> PolicyConfigPort
+CorrectionService --> ClockPort
+CorrectionService --> UnitOfWorkPort
+CorrectionService --> ActivityLogPort
+ReceiverService --> FundingRepositoryPort
+ReceiverService --> ReceiverRepositoryPort
+ReceiverService --> KeyCipherPort
+ReceiverService --> PolicyConfigPort
+ReceiverService --> ClockPort
+ReceiverService --> ActivityLogPort
+FundingJobService --> FundingRepositoryPort
+FundingJobService --> ReportRepositoryPort
+FundingJobService --> ReceiverRepositoryPort
+FundingJobService --> PolicyConfigPort
+FundingJobService --> ClockPort
+FundingJobService --> UnitOfWorkPort
+FundingJobService --> ActivityLogPort
+FundingRetentionService --> FundingRepositoryPort
+FundingRetentionService --> ReportRepositoryPort
+FundingRetentionService --> ReceiverRepositoryPort
+FundingRetentionService --> UnitOfWorkPort
+FundingRetentionService --> ActivityLogPort
+
+' 서비스 → domain 규칙 · 오류
+FundingService ..> funding_rules : 업무 규칙
+FundingService ..> FundingError : raises
+FundingQueryService ..> funding_rules : 업무 규칙
+InvitationService ..> participation_rules : 업무 규칙
+ParticipationService ..> participation_rules : 업무 규칙
+ParticipationService ..> receiver_rules : 숨김 기한
+CorrectionService ..> participation_rules : 업무 규칙
+ReceiverService ..> receiver_rules : 업무 규칙
+FundingJobService ..> funding_rules : 업무 규칙
+FundingJobService ..> receiver_rules : 숨김 기한
+
+' ----- infrastructure → application (포트 실현) -----
+SystemClock ..|> ClockPort
+SqlUnitOfWork ..|> UnitOfWorkPort
+SqlFundingRepository ..|> FundingRepositoryPort
+SqlReportRepository ..|> ReportRepositoryPort
+SqlReceiverRepository ..|> ReceiverRepositoryPort
+SqlActivityLogRepository ..|> ActivityLogPort
+ConfigStorePolicyConfig ..|> PolicyConfigPort
+KeyManagementCipher ..|> KeyCipherPort
+HmacEditTokenSigner ..|> EditTokenPort
+SecureTokenGenerator ..|> TokenGeneratorPort
+settings_loader ..> Settings : creates
+logging_setup ..> PersonalDataMaskingFilter : installs
+logging_setup ..> Settings : uses
+
+' ----- presentation → application -----
+FundingRouter --> FundingService
+FundingRouter --> FundingQueryService
+FundingRouter --> ParticipationService
+FundingRouter --> CorrectionService
+FundingRouter --> ReceiverService
+FundingRouter ..> security : current_member_id
+InvitationRouter --> InvitationService
+InvitationRouter --> ReceiverService
+InvitationRouter --> ParticipationService
+InternalRouter --> FundingQueryService
+InternalRouter --> FundingRetentionService
+InternalRouter --> FundingService
+InternalRouter --> FundingJobService
+InternalRouter ..> InternalTokenGuard : verify
+api ..> FundingRouter : include_router
+api ..> InvitationRouter : include_router
+api ..> InternalRouter : include_router
+api ..> error_handlers : register
+api ..> response_headers : middleware
+error_handlers ..> FundingError : handles
+error_handlers ..> ErrorResponse : creates
+security ..> FundingError : raises
+InternalTokenGuard ..> FundingError : raises
+api ..> bootstrap : services 미주입 시에만 조립 요청
+
+' ----- bootstrap → 모든 계층 (조립 지점) -----
+FundingServices *-- FundingService
+FundingServices *-- FundingQueryService
+FundingServices *-- InvitationService
+FundingServices *-- ParticipationService
+FundingServices *-- CorrectionService
+FundingServices *-- ReceiverService
+FundingServices *-- FundingJobService
+FundingServices *-- FundingRetentionService
+bootstrap ..> settings_loader : load_settings
+bootstrap ..> logging_setup : configure_logging
+bootstrap ..> SystemClock : creates
+bootstrap ..> SqlUnitOfWork : creates
+bootstrap ..> SqlFundingRepository : creates
+bootstrap ..> SqlReportRepository : creates
+bootstrap ..> SqlReceiverRepository : creates
+bootstrap ..> SqlActivityLogRepository : creates
+bootstrap ..> ConfigStorePolicyConfig : creates
+bootstrap ..> KeyManagementCipher : creates
+bootstrap ..> HmacEditTokenSigner : creates
+bootstrap ..> SecureTokenGenerator : creates
+bootstrap ..> InternalTokenGuard : creates
+bootstrap ..> FundingServices : 포트 주입 · 생성
+
+' =====================================================================
+' domain 규칙 Note (근거: 요구사항 ID)
+' =====================================================================
+note top of FundingStatus
+  상태 전이 (API FundingStatus 기준)
+  DRAFT -(열기)-> OPEN
+  OPEN -(합계 >= 목표, 신고 · 주인공 몫 · 정정 즉시)-> CLOSED_GOAL
+  OPEN -(마감 시각 주기 작업)-> CLOSED_DEADLINE
+  OPEN -(운영자 멈춤)-> PAUSED -(마감 전 되돌리기)-> OPEN
+  CLOSED_* -(보관 기간 지남)-> PURGED (식별 항목 삭제)
+  OPEN이라도 마감 시각이 지나면 친구 화면 · 받을 곳 · 신고는
+  CLOSED_DEADLINE처럼 처리(effective_status)
+end note
+
+note bottom of funding_rules
+  funding 도메인 규칙 (UFR-FUND-010 ~ 120, AFR-FUND-010)
+  - ensure_owner: 없음 · 남의 펀딩 · PURGED → FUNDING_NOT_FOUND
+  - validate_gift: 이름 필수, 사진 키 · 쇼핑몰 주소 중 하나 이상(GIFT_SOURCE_REQUIRED)
+  - default_target_amount: 선물 가격 = 기본 목표 금액
+  - validate_target: 최소 5만 원 ~ 시범 상한(설정값) 밖 → TARGET_OUT_OF_RANGE
+  - estimate_burden: 목표 ÷ 인원 = 원래 값, 표시값은 천 원 단위.
+    원래 값 > 평소 선물값(입력 없으면 5만 원) → over_usual_gift
+  - validate_deadline: 생일 지남 BIRTHDAY_PASSED, 30일 초과 BIRTHDAY_TOO_FAR,
+    마감 과거 DEADLINE_IN_PAST, 마감 > 생일 DEADLINE_AFTER_BIRTHDAY
+  - check_open_limit: 진행 중 1건(ACTIVE_FUNDING_EXISTS),
+    마지막 생일 펀딩 개설 + 365일(YEARLY_LIMIT)
+  - check_ready_to_open: 다섯 항목 누락 MISSING_ITEMS(missing_fields),
+    기준 확인 안 함 RULE_ACK_REQUIRED, 이미 열림은 멱등(서비스가 기존 결과 반환)
+  - decide_grade: 일반 5만 이상 15만 미만, 고액 15만 ~ 30만, 프리미엄 30만 초과 100만 이하
+  - progress_percent: 합계 ÷ 목표 × 100(내림). 주인공용
+  - friend_progress_step (ADR-017 #4 목표 금액 역산 방지, 가디언 재리뷰 보완): 친구용 응답 전부(초대 요약 · 신고 · 수정)에 사용.
+    입력은 실제 합계가 아니라 ReportTotals.friend_view_total(exclude) — 주인공 몫 + 친구 신고(UNCONFIRMED 제외)의
+    first_amount 합, exclude가 있으면 그 신고의 first_amount를 뺌. 수정 금액은 반영 안 함(본인 수정으로 % 불변).
+    친구용 합계 ÷ 목표 × 100을 20 단위로 내림(0 · 20 · 40 · 60 · 80), 100은 CLOSED_GOAL일 때만.
+    exclude: 신고 · 수정 응답 = 그 신고, 초대 요약 = 헤더 신고 ID + 수정 토큰이 맞을 때만(틀려도 오류 없이 None)
+  - decide_applied_rule: 종료 후 합계 < 목표 SHORTFALL, > 목표 SURPLUS, 같음 EXACT
+  - is_correctable: 종료 + 종료 뒤 7일 안 + "다 받았어요" 전
+  - decide_next_route: OPEN → FUNDING_HOME, 정정 가능 종료 → CLOSED_CORRECTION,
+    그 밖 → GIFT_CREATE
+  - check_pause: OPEN만(FUNDING_NOT_OPEN), check_resume: PAUSED + 마감 전(FUNDING_NOT_PAUSED)
+  - build_public_summary: PAUSED면 status 외 None. 목표 · 가격 · 개별 금액 없음
+  - classify_fundings(FundingQueryService.get_photo_key_status가 find_by_ids 결과로 호출,
+    PhotoKeyStatusRequest는 photo_keys · funding_ids 각 500개 이하, 둘 다 비면 VALIDATION_FAILED):
+    요청 ID 순서대로 1건씩. 행 있고 PURGED 아님 → exists True,
+    행 없음(탈퇴 삭제) → exists False · status None, PURGED → exists False · status PURGED (X-01)
+end note
+
+note bottom of participation_rules
+  참여 도메인 규칙 (UFR-JOIN-010 ~ 120, FR-14)
+  - check_reportable: OPEN + 마감 전이 아니면 FUNDING_CLOSED
+  - validate_report: 별명 1 ~ 10자(NICKNAME_REQUIRED), validate_amount_range(INVALID_AMOUNT),
+    친구 신고 수 < 인원 상한(PARTICIPANT_LIMIT, 시범 50명)
+  - is_goal_reached: 합계 >= 목표 → 즉시 CLOSED_GOAL
+  - validate_amount_range: 1원 이상 · 공통 상한(target_max_amount, 시범 100만 원) 이하.
+    목표 금액 기준으로 막지 않음 (ADR-017, FR-15 한도 문구는 담당자 확인 필요)
+  - check_amount (ADR-017): recent_check_count > amount_check_daily_limit(기본 150)면 무조건 True.
+    아니면 금액 > 목표의 50%(FR-15) 또는 금액 >= confirm_floor_amount(기본 10만 원)면 True.
+    결과는 이 한 비트뿐. 남은 금액(목표 - 합계) 조건은 넣지 않음(남은 금액 노출)
+  - check_edit_count: report.edit_count >= report_edit_limit(기본 3)면 EDIT_LIMIT_REACHED
+  - recommend_amounts (FR-14 계산 규칙, AI 아님): 1인 부담 원래 값의
+    1/4 · 1/2 · 1배를 1만 원 단위 반올림, 최소 1만 원, 목표 초과는 목표로, 중복 제거.
+    OPEN일 때만, 종료면 빈 목록
+  - validate_owner_share: 1원 이상 · 목표 미만(OWNER_SHARE_TOO_LARGE)
+  - check_correctable: 종료 · 7일 안 · "다 받았어요" 전, 아니면 CORRECTION_CLOSED
+  - amount_ratio: 측정 기록용 금액 ÷ 1인 부담 비율(원래 금액 대신, NFR-21)
+end note
+
+note bottom of receiver_rules
+  수취정보 도메인 규칙 (UFR-RECV-010 ~ 030, UFR-JOIN-050)
+  - validate_receiver: TRANSFER_LINK는 허용 송금 앱 링크 + owner_confirmed(SELF_CHECK_REQUIRED),
+    INVALID_LINK / BANK_ACCOUNT는 은행 코드 · 숫자 계좌 · 예금주(INVALID_ACCOUNT)
+  - mask: 링크 "연결됨", 계좌 끝 4자리
+  - check_revealable: OPEN + 마감 전 + 받을 곳 VISIBLE일 때만, 아니면 FUNDING_CLOSED
+  - pick_reveal_value: 링크가 있으면 링크, 없으면 계좌 (평문 1개만)
+  - delete_due_at: 종료 + 7일(법률 자문 전까지 종료 규칙과 같게 둠)
+end note
+
+note top of RuleViolation
+  domain 규칙 위반 (Exception 상속, code = API ErrorCode 값)
+  domain은 application을 import하지 않으므로 FundingError 대신 이 예외를 올림.
+  서비스가 FundingError.from_violation으로 바꿔 올림(HTTP 상태는 application이 결정)
+end note
+
+' =====================================================================
+' application 모델 규약
+' =====================================================================
+note right of FundingError
+  계층 공통 오류 (common-base ServiceError 규약 복제)
+  STATUS_BY_CODE: API ErrorCode → HTTP 상태
+  401 UNAUTHORIZED · INTERNAL_TOKEN_INVALID / 403 EDIT_TOKEN_MISMATCH /
+  404 FUNDING_NOT_FOUND · FUNDING_UNAVAILABLE · REPORT_NOT_FOUND /
+  409 ACTIVE_FUNDING_EXISTS · YEARLY_LIMIT · FUNDING_ALREADY_OPEN · FUNDING_CLOSED ·
+      FUNDING_NOT_CLOSED · FUNDING_NOT_OPEN · FUNDING_NOT_PAUSED · DEADLINE_PASSED ·
+      CORRECTION_CLOSED · PARTICIPANT_LIMIT /
+  422 VALIDATION_FAILED 외 업무 검증 코드 / 503 SAVE_FAILED
+  429 TOO_MANY_REQUESTS는 Gateway 응답(서비스 미사용)
+end note
+
+note right of CamelModel
+  모든 요청 · 응답 DTO(ErrorResponse 포함 <<pydantic>> 전부)의 기반
+  alias_generator(to_camel) + populate_by_name. JSON은 API camelCase
+  DTO 이름은 API 스키마 이름과 같음. 시각 UTC ISO-8601, 금액 원 단위 정수
+  친구용 Invitation* DTO에는 목표 금액 · 선물 가격 · 1인 부담액 ·
+  개별 신고 금액 · 다른 친구 이름 필드를 두지 않음(NFR-10)
+  InvitationStatus = Literal["OPEN", "CLOSED_GOAL", "CLOSED_DEADLINE"]
+end note
+
+note bottom of ActivityLogEntry
+  측정 기록 한 줄 (NFR-21). 이름 · 연락처 · 계좌번호 · 송금 링크 · 토큰 값 없음
+  amount: 원래 금액 대신 participation_rules.amount_ratio 결과 비율
+end note
+
+' =====================================================================
+' 포트 계약 (python-comment-guide.md §6)
+' =====================================================================
+note right of FundingRepositoryPort
+  펀딩을 funding 스키마에 조회 · 저장하는 계약
+  - 공통 전제: 쓰기 메서드와 for_update=True 조회는 UnitOfWorkPort.begin 이후 호출
+  - find_by_id / find_by_invite_token: 없으면 None. for_update=True면 행 잠금
+    (신고 · 정정 · 열기 동시 처리 직렬화). 부수효과 없음
+  - create_draft: 상태 DRAFT 1건 생성 후 반환. 부수효과: 1건 추가
+  - find_owner_stats: 회원의 진행 중 건수 · 마지막 생일 펀딩 개설 시각 · 작성 중 초안
+  - find_latest_by_member: 회원의 최근 펀딩(DRAFT · OPEN · CLOSED_* · PAUSED), 없으면 None
+  - find_all_by_member_for_update: 회원의 모든 상태 펀딩, 행 잠금
+  - save: 펀딩 전체 필드 갱신(선물 · 목표 · 기준 · 마감 · 상태 · 합계)
+    예외: 회원별 진행 중 1건 유일 제약 위반 → FundingError(ACTIVE_FUNDING_EXISTS, 409)
+  - close_expired: OPEN이고 deadline_at <= now인 펀딩을 limit건까지 CLOSED_DEADLINE으로
+    조건부 갱신, 바뀐 펀딩 반환
+  - find_purgeable_ids: 종료 시각 <= cutoff인 CLOSED_* ID, 읽기 전용
+  - purge_identifiers: 선물 이름 · 사진 키 · 쇼핑몰 주소 · 회원 ID 삭제, 상태 PURGED. 처리 건수 반환
+  - delete_by_ids: 펀딩 행 삭제(탈퇴). 처리 건수 반환
+  - find_by_photo_keys: 사진 키를 참조하는 펀딩(PURGED 포함), 읽기 전용
+  - find_by_ids: ID 목록에 해당하는 펀딩(PURGED 포함, 없는 ID는 빠짐), 읽기 전용(X-01)
+  저장 실패는 UnitOfWorkPort.commit에서 FundingError(SAVE_FAILED, 503)
+end note
+
+note right of ReportRepositoryPort
+  "보냈어요" 신고와 정정 이력을 다루는 계약
+  - find: (report_id, funding_id) 일치 신고, 없으면 None. 읽기 전용
+  - add: 신고 1건 추가. record가 있으면 정정 이력도 추가(입금 더하기)
+    전제: report_id는 웹 앱이 만든 UUID. 같은 ID 재전송은 서비스가 find로 먼저 걸러 멱등 처리
+  - update: 신고 변경 + 정정 이력 1건 추가(이전 · 새 값). 이력은 수정 · 삭제 안 함
+  - upsert_owner_share: OWNER_SHARE 항목 저장 또는 금액 교체(펀딩당 1건)
+  - list_by_funding: 모든 종류 신고(정정 화면). 주인공 전용 응답에만 씀
+  - list_cheerer_nicknames: FRIEND · ACTIVE 신고의 별명만
+  - aggregate: 종류별 합계 · 친구 신고 수 · 친구 신고 first_amount 합(friend_first_total)(UNCONFIRMED 제외)
+  - Report.first_amount: 신고 저장 때 amount와 같은 값으로 넣고 바꾸지 않음(수정 · 정정 모두, ADR-017 #4)
+  - delete_by_funding_ids: 신고 · 정정 이력 삭제, 처리 건수 반환
+end note
+
+note right of ReceiverRepositoryPort
+  받을 곳(암호문)을 다루는 계약. 평문은 저장소로 들어가지 않음
+  - save: 펀딩당 1건 저장 또는 교체(cipher_text는 KeyCipherPort 결과만)
+  - find: 암호문 포함 1건, 없으면 None / find_summary: 종류 · 가림값, 행 없으면 None
+    (미입력 · 삭제 뒤 모두 None → 응답 receiver null, X-03)
+  - exists: 열기 전 누락 항목 판단용
+  - hide: 숨김 + 삭제 기한 기록(종료 · 멈춤). delete_due_at None이면 기한 미기록
+  - show: 멈춤 되돌리기 때 다시 보이기
+  - delete: 링크 · 계좌번호 모두 즉시 삭제("다 받았어요"), 없었으면 False
+  - delete_due: 삭제 기한 <= now 인 행 limit건 삭제, 처리 건수 반환
+  - delete_by_funding_ids: 탈퇴 · 정리용 삭제, 처리 건수 반환
+end note
+
+note right of PolicyConfigPort
+  운영 설정값(설정 저장소)을 읽는 계약
+  - get_limits: 목표 최소 · 시범 상한, 진행 중 1건, 생일 간격 365일, 생일까지 30일,
+    인원 상한 50명, 정정 · 받을 곳 삭제 7일, 신고 보관 기간, 주기 작업 1회 건수
+  - get_links: 초대 링크 · 사진 CDN 기본 주소(inviteUrl · photoUrl 조립)
+  - 예외: 설정 저장소 장애 시 마지막 캐시 값 반환, 캐시도 없으면 FundingError(SAVE_FAILED, 503)
+  - 부수효과: 없음(읽기 전용)
+end note
+
+note right of KeyCipherPort
+  받을 곳 평문을 키 관리 서비스로 암호화 · 복호화하는 계약 (NFR-09)
+  - encrypt: validate_receiver를 통과한 값만 전달. 반환값: 저장용 암호문 문자열
+  - decrypt: ReceiverRepositoryPort.find의 cipher_text만 전달. 반환값: 평문 ReceiverSecret
+  - 예외: 키 관리 장애 → FundingError(SAVE_FAILED, 503)
+  - 부수효과: 없음. 평문 · 암호문을 로그에 남기지 않음
+end note
+
+note right of EditTokenPort
+  친구 신고 수정 토큰 계약 (가입 없는 친구의 본인 확인)
+  - issue: HMAC(서버 비밀키, report_id). 같은 report_id는 항상 같은 토큰(재전송 멱등)
+  - verify: 상수 시간 비교. 불일치 False → 서비스가 EDIT_TOKEN_MISMATCH(403)
+  - 예외 · 부수효과: 없음(토큰은 저장하지 않음)
+end note
+
+note right of TokenGeneratorPort
+  초대 토큰 생성 계약
+  - new_invite_token: 무작위 128비트 이상, URL 안전 문자열
+  - 예외 · 부수효과: 없음. 중복은 저장소 유일 제약이 막음
+end note
+
+note right of ClockPort
+  현재 시각 계약. now: UTC datetime, 예외 · 부수효과 없음
+  마감 · 정정 기간 · 보관 기한 판단은 모두 이 시각 기준
+end note
+
+note right of UnitOfWorkPort
+  여러 저장을 한 트랜잭션으로 묶는 계약
+  - begin: 진행 중 트랜잭션 없을 때. 이후 저장소 포트 호출이 참여함
+  - commit: 실패 시 FundingError(SAVE_FAILED, 503)
+  - rollback: begin 이후 언제나, 두 번 불러도 오류 없음
+end note
+
+note right of ActivityLogPort
+  측정 · 운영 기록을 추가 전용으로 남기는 계약
+  - append: 개인정보 없는 ActivityLogEntry만. UnitOfWorkPort 안에서 호출(같이 되돌림)
+  - 예외: 저장 실패 시 전파. 부수효과: 1건 추가, 수정 · 삭제 없음
+  - count_recent: 같은 펀딩 · 이벤트의 since 이후 건수(읽기 전용). 금액 확인 하루 상한 판단용(ADR-017).
+    인덱스 idx_activity_log_funding_event (funding_id, event_name, occurred_at) 사용
+end note
+
+' =====================================================================
+' 서비스 · presentation · bootstrap 규약
+' =====================================================================
+note left of ParticipationService
+  create_report 흐름 (한 트랜잭션)
+  1. 펀딩 행 잠금 조회 → 같은 신고 ID 있으면 같은 결과(200, created=False)
+  2. check_reportable · validate_report → 신고 저장 → 합계 · 친구 신고 수 갱신
+  3. 목표 도달이면 CLOSED_GOAL + 받을 곳 숨김(종료 + 7일)
+  4. 측정 기록 → 커밋 → 수정 토큰 발급(201, created=True).
+     응답 %는 friend_progress_step(friend_view_total(exclude=이 신고)) → 신고 전과 같은 값(ADR-017 #4)
+  update_my_report: 수정 토큰 확인 → is_editable → check_edit_count → validate_amount_range →
+    edit_count + 1 · 합계 다시 계산(first_amount는 그대로) → 목표 도달 시 종료 →
+    friend_progress_step(friend_view_total(exclude=이 신고))
+end note
+
+note left of FundingService
+  open_funding: 이미 OPEN이면 기존 결과 반환(멱등).
+  Idempotency-Key는 상태 기반 멱등으로 충족하므로 별도 키 저장소를 두지 않음 [아키 판단]
+  confirm_receipt: 확인 시각 기록 + 받을 곳 즉시 삭제 + 기록(값 제외), 재요청은 같은 결과
+  pause_funding / resume_funding: 받을 곳 숨김 / 다시 보이기, 운영 기록(operator_id, 이유)
+  create_draft 반환 bool: True면 201(새 초안), False면 200(기존 초안)
+end note
+
+note bottom of FundingRouter
+  주인공용 /api/v1/fundings/** (x-controller: FundingRouter, 14개)
+  member_id = Depends(current_member_id): Gateway가 넘긴 X-Member-Id
+  경로 함수 안에서 try/except로 오류를 바꾸지 않음(error_handlers가 변환)
+end note
+
+note bottom of InvitationRouter
+  친구용 /api/v1/invitations/{inviteToken}/** (로그인 없음, 7개)
+  _add_no_index: 모든 응답에 X-Robots-Tag: noindex
+  x_edit_token: X-Edit-Token 헤더
+end note
+
+note bottom of InternalRouter
+  내부 /internal/v1/fundings/** (Gateway 미경유, 10개)
+  모든 경로 Depends(guard.verify): X-Internal-Token,
+  불일치 INTERNAL_TOKEN_INVALID(401)
+  pause · resume: X-Operator-Id 필수(감사 기록)
+  주기 작업 3개도 이 라우터(API x-controller 기준)
+end note
+
+note bottom of bootstrap
+  조립 순서: load_settings → configure_logging → SqlUnitOfWork →
+  저장소 어댑터(connection_provider = SqlUnitOfWork.current_connection) →
+  ConfigStorePolicyConfig · KeyManagementCipher · HmacEditTokenSigner · SecureTokenGenerator ·
+  SystemClock → 서비스 8개(포트 주입) → FundingServices
+  create_internal_guard: InternalTokenGuard(settings.internal_token, "INTERNAL_TOKEN_INVALID")
+  구현체 선택 분기 없음(v0.1 단일 구현)
+end note
+
+@enduml

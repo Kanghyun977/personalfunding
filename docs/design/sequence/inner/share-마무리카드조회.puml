@@ -1,0 +1,55 @@
+@startuml share-마무리카드조회
+!theme mono
+
+title share - 초대 링크 화면의 마무리 카드 조회 (UFR-SHAR-050)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(presentation/closing_card_api)" as router
+participant "ClosingCardService\n(application)" as svc
+participant "Domain\n(closing_card 규칙)" as domain
+participant "ClosingCardRepositoryPort\n(PostgresClosingCardRepository)" as cardRepo
+database "share 스키마\n(PostgreSQL)(E)" as db
+
+note over gw
+친구가 초대 링크를 열면 웹 앱이 funding(펀딩 상태)과 share(카드)를 각각 조회해 화면을 조합함
+(클라이언트 조합, 서비스 간 호출 없음). 로그인 없음
+end note
+
+gw -> router : GET /api/v1/share/invitations/{inviteToken}/closing-card\n(인증 없음)
+activate router
+router -> router : 초대 토큰 형식 검사
+alt 형식 불량
+  router --> gw : 404 {code: CLOSING_CARD_NOT_FOUND}
+else 형식 정상
+  router -> svc : 마무리 카드 조회(초대 토큰)
+  activate svc
+  svc -> domain : 초대 토큰 해시 계산
+  activate domain
+  domain --> svc : 토큰 해시
+  deactivate domain
+  svc -> cardRepo : 토큰 해시로 카드 조회
+  activate cardRepo
+  cardRepo -> db : 초대 토큰 해시가 같은 카드 1건 읽기
+  db --> cardRepo : 카드 또는 없음
+  cardRepo --> svc : 카드 또는 없음
+  deactivate cardRepo
+  alt 카드 없음 (아직 만들지 않음 · 펀딩 삭제로 정리됨)
+    svc --> router : 없음
+    router --> gw : 404 {code: CLOSING_CARD_NOT_FOUND}
+    note right of router : 웹 앱은 카드 영역을 숨김 (오류 화면 아님)
+  else 카드 있음
+    svc --> router : 카드 (문구, 추가 문구, 사진 CDN 주소, 설문지 주소)
+    router --> gw : 200 {phrase, extraLine, photoUrl, surveyUrl}\nCache-Control: no-store, X-Robots-Tag: noindex
+  end
+  deactivate svc
+end
+deactivate router
+
+note over gw, db
+- S2를 부르지 않음: 카드 저장 때 초대 토큰 해시를 함께 보관해 조회를 share 안에서 끝냄 [아키 판단]
+  (친구 조회 경로에 서비스 간 호출을 두지 않아 NFR-01 3초 목표에 유리)
+- 응답에 금액 · 계좌 · 친구 이름 0건 (NFR-10). 받을 곳 삭제 뒤에도 정상 응답
+- 사진은 웹 앱이 CDN 주소로 직접 읽음
+end note
+
+@enduml

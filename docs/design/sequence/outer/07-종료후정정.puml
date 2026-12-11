@@ -1,0 +1,72 @@
+@startuml 07-종료후정정
+!theme mono
+
+title F7 종료 후 송금 신고 정정 - 외부 시퀀스 (UFR-JOIN-110, UFR-JOIN-120)
+
+actor "주인공" as owner
+participant "웹 앱" as web
+participant "API Gateway" as gw
+participant "funding" as funding
+
+note over web, funding
+서비스 간 호출 없음. 주인공 요청은 Bearer JWT -> Gateway 검증 -> X-Member-Id.
+정정 가능 기간: 종료 뒤 7일. 펀딩 종료 상태는 그대로 유지됨.
+개별 신고 목록은 종료 뒤 주인공에게만 응답 (NFR-10)
+end note
+
+== 이름별 신고 보기 (UFR-JOIN-110) ==
+owner -> web : 종료 화면에서 "신고 맞춰 보기"
+web -> gw : GET /api/v1/fundings/{fundingId}/reports
+gw -> funding : 개별 신고 목록 조회 (본인 펀딩 · 종료 상태 확인)
+alt 남의 펀딩 · 없음
+    funding --> gw : 404 {code: FUNDING_NOT_FOUND}
+    gw --> web : 404
+    web --> owner : 볼 수 없음 안내
+else 아직 진행 중
+    funding --> gw : 409 {code: FUNDING_NOT_CLOSED}
+    gw --> web : 409
+    web --> owner : 종료 뒤에 볼 수 있다는 안내
+else 조회
+    funding --> gw : 200 {items[{reportId, nickname, amount, originalAmount, kind: FRIEND | OWNER_SHARE | MANUAL,\nstatus: ACTIVE | UNCONFIRMED}], totalReported, targetAmount, progressPercent,\nunconfirmedCount, correctable, correctionUntil, rules}
+    gw --> web : 200 (no-store)
+    web --> owner : 이름별 신고 목록 (주인공 몫은 구분 표시)
+end
+
+== 바로잡기 ==
+owner -> web : 통장과 견주어 "금액 고침" 또는 "확인 안 됨" 표시
+web -> gw : POST /api/v1/fundings/{fundingId}/reports/{reportId}/corrections\n{type: AMOUNT_FIX | UNCONFIRMED, amount}
+gw -> funding : 정정 요청
+note right of funding : 정정 이력 추가(추가 전용) + 합계 재계산.\n측정 기록은 건수만 (이름 없음)
+alt 정정 기간 지남 · "다 받았어요" 뒤
+    funding --> gw : 409 {code: CORRECTION_CLOSED}
+    gw --> web : 409
+    web --> owner : 정정 기간이 끝났다는 안내
+else 신고 없음
+    funding --> gw : 404 {code: REPORT_NOT_FOUND}
+    gw --> web : 404
+else 금액 형식 · 범위 오류 (AMOUNT_FIX 에 amount 없음 포함)
+    funding --> gw : 422 {code: VALIDATION_FAILED | INVALID_AMOUNT}
+    gw --> web : 422
+else 반영
+    funding --> gw : 200 {report, totalReported, progressPercent, rules}
+    gw --> web : 200
+    web --> owner : 목록 · 합계 갱신
+end
+
+== 신고 없이 들어온 입금 더하기 (UFR-JOIN-120) ==
+owner -> web : "입금 더하기" (별명 · 금액)
+web -> gw : POST /api/v1/fundings/{fundingId}/manual-deposits\n{nickname, amount}
+gw -> funding : 주인공 직접 추가 항목 저장 + 정정 이력 + 합계 재계산
+alt 정정 기간 지남 · "다 받았어요" 뒤
+    funding --> gw : 409 {code: CORRECTION_CLOSED}
+    gw --> web : 409
+else 별명 없음 · 금액 오류
+    funding --> gw : 422 {code: NICKNAME_REQUIRED | INVALID_AMOUNT}
+    gw --> web : 422
+else 저장
+    funding --> gw : 201 {reportId, kind: MANUAL, totalReported, progressPercent, rules}
+    gw --> web : 201
+    web --> owner : 목록 · 합계 갱신
+end
+
+@enduml

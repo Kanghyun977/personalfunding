@@ -1,0 +1,114 @@
+@startuml 03-받을곳연결펀딩열기
+!theme mono
+
+title F3 받을 곳 연결 · 펀딩 열기 - 외부 시퀀스 (UFR-RECV-010 · 020, UFR-FUND-050 ~ 090)
+
+actor "주인공" as owner
+participant "웹 앱" as web
+participant "API Gateway" as gw
+participant "funding" as funding
+participant "키 관리" as kms
+
+note over web, kms
+서비스 간 호출 없음. 받을 곳은 funding 수취정보 모듈만 다룸.
+주인공 요청은 Authorization: Bearer {JWT}, Gateway 가 검증 후 X-Member-Id 전달.
+모든 응답 Cache-Control: no-store
+end note
+
+== 송금 앱 링크 연결 (UFR-RECV-010) ==
+owner -> web : 송금 앱 링크 붙여 넣기 + "내 링크가 맞아요" 확인 체크
+web -> gw : PUT /api/v1/fundings/{fundingId}/receiver\n{type: TRANSFER_LINK, transferLink, ownerConfirmed: true}
+gw -> funding : 받을 곳 저장 요청
+funding -> kms : 받을 곳 암호화 요청
+kms --> funding : 암호문
+alt 형식 오류 · 확인 체크 없음
+    funding --> gw : 422 {code: INVALID_LINK | SELF_CHECK_REQUIRED}
+    gw --> web : 422
+    web --> owner : 입력 안내
+else 열린 뒤 (작성 중 아님)
+    funding --> gw : 409 {code: FUNDING_ALREADY_OPEN}
+    gw --> web : 409
+else 저장
+    funding --> gw : 200 {type, maskedValue, deleted: false}
+    gw --> web : 200
+end
+
+== 대체 계좌번호 등록 (UFR-RECV-020) ==
+opt "송금 앱을 쓸 수 없어요" 선택
+    owner -> web : 은행 · 계좌번호 · 받는 사람 이름 입력
+    web -> gw : PUT /api/v1/fundings/{fundingId}/receiver\n{type: BANK_ACCOUNT, bankCode, accountNumber, holderName}
+    gw -> funding : 받을 곳 저장 요청
+    funding -> kms : 계좌 정보 암호화 요청
+    kms --> funding : 암호문
+    alt 계좌 형식 오류 · 받는 사람 이름 없음
+        funding --> gw : 422 {code: INVALID_ACCOUNT}
+        gw --> web : 422
+    else 저장
+        funding --> gw : 200 {type, maskedValue, deleted: false}
+        gw --> web : 200
+    end
+end
+
+== 처리 기준 · 마감 시각 (UFR-FUND-050 · 060) ==
+owner -> web : 모자랄 때 · 남을 때 기준 고르기
+web -> gw : PATCH /api/v1/fundings/{fundingId}/rules\n{shortfallRule, surplusRule}
+gw -> funding : 처리 기준 저장
+funding --> gw : 200 {shortfallRule, surplusRule}
+gw --> web : 200
+
+owner -> web : 생일 날짜 · 마감 시각 고르기 (기본값: 생일 전날 23:59 한국 시간)
+web -> gw : PATCH /api/v1/fundings/{fundingId}/deadline\n{birthday, deadlineAt (UTC)}
+gw -> funding : 생일 · 마감 저장 (생일 30일 이내, 마감은 지금 뒤 · 생일 전)
+alt 범위 위반
+    funding --> gw : 422 {code: BIRTHDAY_PASSED | BIRTHDAY_TOO_FAR\n| DEADLINE_IN_PAST | DEADLINE_AFTER_BIRTHDAY}
+    gw --> web : 422
+else 저장
+    funding --> gw : 200 {birthday, deadlineAt}
+    gw --> web : 200
+end
+
+== 마지막 확인 · 펀딩 열기 (UFR-FUND-070 · 090) ==
+web -> gw : GET /api/v1/fundings/{fundingId}
+gw -> funding : 주인공용 초안 조회
+funding --> gw : 200 {status: DRAFT, gift, targetAmount, receiver{type, maskedValue},\nrules, birthday, deadlineAt, missingItems[]}
+gw --> web : 200
+web --> owner : 마지막 확인 화면 (다섯 가지 + "연 뒤에는 고칠 수 없어요")
+
+owner -> web : "고른 기준은 내가 직접 지켜요" 체크 후 "펀딩 열기"
+web -> gw : POST /api/v1/fundings/{fundingId}/open\n{ruleAcknowledged: true}\n(Idempotency-Key)
+gw -> funding : 열기 요청
+note right of funding
+재검사(목표 금액 범위 · 진행 중 1건 · 1년 1번),
+상태 "진행 중", 초대 토큰 발급(128비트 이상),
+펀딩 등급(FUND-090 자리만), 측정 기록 - 내부 시퀀스 참조
+end note
+alt 빠진 항목 · 확인 체크 없음 · 목표 범위 위반
+    funding --> gw : 422 {code: MISSING_ITEMS | RULE_ACK_REQUIRED | TARGET_OUT_OF_RANGE}\n(MISSING_ITEMS 이면 missingFields[])
+    gw --> web : 422
+    web --> owner : "채우러 가기" 또는 이유 안내
+else 다른 진행 중 펀딩 · 1년 1번 위반 · 마감 시각 지남
+    funding --> gw : 409 {code: ACTIVE_FUNDING_EXISTS | YEARLY_LIMIT | DEADLINE_PASSED}
+    gw --> web : 409
+    web --> owner : 이유 안내
+else 열림 (두 번 눌러도 1건, 다시 누름도 200)
+    funding --> gw : 200 {fundingId, status: OPEN, inviteToken, inviteUrl, grade, openedAt}
+    gw --> web : 200
+    web --> owner : 초대 알리기 화면 (F4)
+end
+
+== 주인공 몫 먼저 채우기 (UFR-FUND-080, P1) ==
+opt 주인공 몫 넣기
+    owner -> web : 내 몫 금액 입력
+    web -> gw : PUT /api/v1/fundings/{fundingId}/owner-contribution\n{amount}
+    gw -> funding : 주인공 몫 반영 (1원 이상 · 목표 금액 미만)
+    alt 반영
+        funding --> gw : 200 {ownerContribution, totalReported, progressPercent, status}
+    else 금액 범위 위반
+        funding --> gw : 422 {code: OWNER_SHARE_TOO_LARGE | INVALID_AMOUNT}
+    else 진행 중 아님 · 마감 지남
+        funding --> gw : 409 {code: FUNDING_NOT_OPEN | FUNDING_CLOSED}
+    end
+    gw --> web : 응답
+end
+
+@enduml

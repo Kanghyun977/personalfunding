@@ -1,0 +1,351 @@
+@startuml common-base
+!theme mono
+
+title wishmoa 공통 컴포넌트(common-base) - 서비스 간 공통 규약 (Python Layered Architecture + DIP)
+
+' 적용 대상: member · funding · share (모두 Python/FastAPI, Layered Architecture + DIP)
+' 결정: 공통 라이브러리 패키지를 만들지 않고 "같은 규약을 서비스별로 복제"함 (근거: package-structure.md 2장)
+'  - 이 파일은 import 대상 코드가 아니라 복제 기준(규약)임. 각 서비스는 자기 패키지에 같은 모양으로 직접 정의함
+'  - 패키지 이름의 "service"는 member | funding | share 중 하나로 바꿔 읽음
+'  - 서비스별 오류 클래스 이름: MemberError · FundingError · ShareError (아래 ServiceError 자리)
+' 표기 규칙
+' - 생성자: <<create>> {클래스명}(인자), 서비스 생성자 인자는 포트 타입만 사용
+' - 포트: interface {역할}Port <<Protocol>>, 메서드는 {abstract}
+' - 어댑터: 포트 실현 관계(..|>)
+' - DTO: <<pydantic>>, 값 객체: <<dataclass>>, 함수 모음: <<module>>
+' - 의존 방향: presentation · infrastructure → application → domain
+
+package "service.app.application" {
+    package "models" {
+        class ServiceError {
+            + code: str
+            + message: str
+            + status_code: int
+            + <<create>> ServiceError(code: str, message: str, status_code: int)
+        }
+
+        class CamelModel <<pydantic>> {
+            + model_config: ConfigDict
+        }
+
+        class ErrorResponse <<pydantic>> {
+            + code: str
+            + message: str
+        }
+
+        class ErrorDetail <<pydantic>> {
+            + field: str
+            + reason: str
+        }
+
+        class ActivityLogEntry <<dataclass>> {
+            + event_name: str
+            + occurred_at: datetime
+            + funding_id: str | None
+            + step: str | None
+            + choice: str | None
+            + amount: Decimal | None
+        }
+    }
+
+    package "ports" {
+        interface ClockPort <<Protocol>> {
+            {abstract} + now(): datetime
+        }
+
+        interface UnitOfWorkPort <<Protocol>> {
+            {abstract} + begin(): None
+            {abstract} + commit(): None
+            {abstract} + rollback(): None
+        }
+
+        interface ActivityLogPort <<Protocol>> {
+            {abstract} + append(entry: ActivityLogEntry): None
+        }
+    }
+}
+
+package "service.app.infrastructure" {
+    class Settings <<dataclass>> {
+        + service_name: str
+        + app_env: str
+        + log_level: str
+        + db_dsn: str
+        + db_schema: str
+        + internal_token: str
+        + funding_base_url: str | None
+        + internal_timeout_seconds: float
+        + internal_retry_count: int
+    }
+
+    class settings_loader <<module>> {
+        + load_settings(): Settings
+    }
+
+    class SystemClock {
+        + <<create>> SystemClock()
+        + now(): datetime
+    }
+
+    class SqlUnitOfWork {
+        - connection_factory: Callable
+        - connection: Connection | None
+        + <<create>> SqlUnitOfWork(connection_factory: Callable)
+        + begin(): None
+        + commit(): None
+        + rollback(): None
+        + current_connection(): Connection
+    }
+
+    class PostgresActivityLogRepository {
+        - connection_provider: Callable
+        - schema: str
+        + <<create>> PostgresActivityLogRepository(connection_provider: Callable, schema: str)
+        + append(entry: ActivityLogEntry): None
+    }
+
+    class InternalResponse <<dataclass>> {
+        + status_code: int
+        + body: dict | None
+    }
+
+    class InternalCallError {
+        + reason: str
+        + <<create>> InternalCallError(reason: str)
+    }
+
+    class InternalHttpClient {
+        - base_url: str
+        - internal_token: str
+        - timeout_seconds: float
+        - retry_count: int
+        - client_factory: Callable
+        + <<create>> InternalHttpClient(base_url: str, internal_token: str, timeout_seconds: float, retry_count: int, client_factory: Callable)
+        + get_json(path: str, params: dict | None): InternalResponse
+        + post_json(path: str, body: dict): InternalResponse
+        - _send(method: str, path: str, params: dict | None, body: dict | None): InternalResponse
+        - _is_retryable(status_code: int | None): bool
+    }
+
+    class PersonalDataMaskingFilter {
+        - patterns: list[Pattern]
+        + <<create>> PersonalDataMaskingFilter(patterns: list[Pattern])
+        + filter(record: LogRecord): bool
+        - _mask(text: str): str
+    }
+
+    class logging_setup <<module>> {
+        + DEFAULT_MASK_PATTERNS: list[Pattern]
+        + configure_logging(settings: Settings): None
+    }
+}
+
+package "service.app.presentation" {
+    class security <<module>> {
+        + current_member_id(x_member_id: str | None): str
+    }
+
+    class InternalTokenGuard {
+        - expected_token: str
+        - error_code: str
+        + <<create>> InternalTokenGuard(expected_token: str, error_code: str)
+        + verify(x_internal_token: str | None): None
+    }
+
+    class error_handlers <<module>> {
+        + register_error_handlers(app: FastAPI, validation_code: str): None
+        + handle_service_error(request: Request, exc: ServiceError): JSONResponse
+        + handle_validation_error(request: Request, exc: RequestValidationError): JSONResponse
+    }
+
+    class response_headers <<module>> {
+        + add_no_store_header(request: Request, call_next: Callable): Response
+    }
+}
+
+package "service.app" {
+    class bootstrap <<module>> {
+        + create_service(): object
+        + create_internal_guard(settings: Settings): InternalTokenGuard
+    }
+}
+
+' ===== 관계 =====
+' application 내부
+ErrorResponse --|> CamelModel
+ErrorDetail --|> CamelModel
+ActivityLogPort ..> ActivityLogEntry : uses
+
+' infrastructure → application (포트 실현)
+SystemClock ..|> ClockPort
+SqlUnitOfWork ..|> UnitOfWorkPort
+PostgresActivityLogRepository ..|> ActivityLogPort
+InternalHttpClient ..> InternalResponse : returns
+InternalHttpClient ..> InternalCallError : raises
+settings_loader ..> Settings : creates
+logging_setup ..> PersonalDataMaskingFilter : installs
+logging_setup ..> Settings : uses
+
+' presentation → application
+error_handlers ..> ServiceError : handles
+error_handlers ..> ErrorResponse : creates
+error_handlers ..> ErrorDetail : creates
+security ..> ServiceError : raises
+InternalTokenGuard ..> ServiceError : raises
+
+' bootstrap → 모든 계층 (조립 지점)
+bootstrap ..> settings_loader : load_settings
+bootstrap ..> logging_setup : configure_logging
+bootstrap ..> SystemClock : creates
+bootstrap ..> SqlUnitOfWork : creates
+bootstrap ..> PostgresActivityLogRepository : creates
+bootstrap ..> InternalHttpClient : creates
+bootstrap ..> InternalTokenGuard : creates
+
+' ===== 모델 규약 =====
+note right of ServiceError
+  계층 공통 오류(서비스마다 1개, Exception 상속)
+  서비스별 이름: MemberError · FundingError · ShareError
+  - code: 각 서비스 API 명세의 오류 코드 값만 사용(대문자 스네이크)
+  - status_code: 같은 명세에 적힌 HTTP 상태
+  - message: 개발 확인용. 개인정보 · 토큰 값 포함 금지
+  application · domain 규칙 위반은 모두 이 클래스로 올림
+  (하위 클래스 계층을 따로 만들지 않음, python 가이드 §5.2)
+end note
+
+note right of ErrorResponse
+  공통 오류 응답 본문. 필수: code, message
+  서비스별 선택 필드는 각 API 명세 그대로 둠
+  - funding: + missing_fields(JSON missingFields,
+    MISSING_ITEMS일 때 채워야 할 항목)
+  - member · share: + details: list[ErrorDetail]
+    (검증 실패 시 필드별 상세)
+end note
+
+note bottom of CamelModel
+  모든 요청 · 응답 DTO의 기반
+  model_config = alias_generator(to_camel) + populate_by_name
+  파이썬 필드는 snake_case, JSON은 API 명세의 camelCase(fundingId 등)
+  시각은 UTC ISO-8601, 금액은 원 단위 정수
+end note
+
+note bottom of ActivityLogEntry
+  측정 기록 한 줄 (NFR-21, 논리 아키텍처 4.3 형식)
+  사용: funding(펀딩 · 참여 이벤트), share(공유 · 카드 이벤트)
+  이름 · 연락처 · 계좌번호 · 송금 링크 · 토큰 값은 담지 않음
+  amount: 원 단위 금액 또는 비율 값. 컬럼 형식은 데이터 설계에서 확정
+end note
+
+' ===== 포트 계약 (python-comment-guide.md §6) =====
+note right of ClockPort
+  현재 시각을 돌려주는 계약 (사용: funding · member · share)
+  now
+  - 반환값: UTC 시간대가 붙은 datetime
+  - 예외: 없음
+  - 부수효과: 없음
+  마감 · 정정 기간 · 보관 기한 판단은 모두 이 시각 기준
+  (테스트에서 고정 시각 가짜를 주입)
+end note
+
+note right of UnitOfWorkPort
+  여러 저장을 한 트랜잭션으로 묶는 계약 (사용: funding · member(탈퇴) · share(마무리 카드 저장))
+  begin
+  - 전제: 진행 중인 트랜잭션이 없을 때 호출
+  - 부수효과: DB 트랜잭션 시작. 이후 같은 요청의
+    저장소 포트 호출은 이 트랜잭션에 참여함
+  commit
+  - 예외: 저장 실패 시 서비스 오류(funding API 503 SAVE_FAILED, member · share는 예외 전파)
+  - 부수효과: 변경 확정
+  rollback
+  - 전제: begin 이후 어느 시점이든 호출 가능, 두 번 불러도 오류 없음
+  - 부수효과: 변경 되돌림
+end note
+
+note right of ActivityLogPort
+  측정 기록을 추가 전용으로 남기는 계약 (사용: funding, share)
+  append
+  - 인자: ActivityLogEntry. 개인정보 필드가 없는 값만 전달
+  - 반환값: 없음
+  - 예외: 저장 실패 시 예외 전파. 되돌림 여부는 호출하는 서비스의
+    시퀀스를 따름(funding은 UnitOfWorkPort 안에서 호출)
+  - 부수효과: 기록 1건 추가. 수정 · 삭제 메서드 없음
+  어댑터 이름은 서비스 시퀀스 표기를 따름
+  (funding SqlActivityLogRepository, share PostgresActivityLogRepository)
+  connection_provider: funding은 SqlUnitOfWork.current_connection을 넣어
+  같은 트랜잭션에 참여, share도 SqlUnitOfWork.current_connection(카드 저장 트랜잭션 참여)
+end note
+
+' ===== infrastructure 규약 =====
+note bottom of Settings
+  환경변수에서 읽음. 비밀값(db_dsn, internal_token)은 AWS 비밀값 저장소에서
+  환경변수로 주입(주입 방식은 물리 설계). 코드 · 로그에 남기지 않음
+  공통 필드만 표기. 서비스 고유 설정(카카오 키, 한도, 문구, 객체 저장소 등)은
+  서비스별 클래스 설계에서 추가
+  funding_base_url: funding을 부르는 member · share만 사용
+  internal_timeout_seconds = 2.0, internal_retry_count = 1 (시퀀스 S1 · S2 기준)
+end note
+
+note bottom of InternalHttpClient
+  서비스 간 내부 호출 기반(member · share → funding)
+  서비스별 어댑터(예: HttpFundingClient)가 이 클래스를 감싸서 포트를 구현함
+  - 모든 요청에 X-Internal-Token 헤더 첨부. 경로는 /internal/v1/...
+  - 시간 제한 2초, 시간 초과 · 연결 실패 · 5xx만 1회 재시도
+  - 4xx는 재시도하지 않고 InternalResponse로 그대로 돌려줌(404 해석은 어댑터 몫)
+  - 재시도 뒤에도 실패하면 InternalCallError. 어댑터가 포트 계약의 결과로 바꿈
+    (예: 로그인은 계속, 마무리 카드는 503 FUNDING_UNAVAILABLE)
+  - 토큰 · 본문 값은 로그에 남기지 않음. 경로 · 상태 코드 · 소요 시간만
+  - client_factory는 HTTP 클라이언트 생성 함수(테스트에서 가짜 주입)
+end note
+
+note bottom of PersonalDataMaskingFilter
+  모든 로그 레코드에 붙는 개인정보 가림 필터 (NFR-09 · NFR-11)
+  DEFAULT_MASK_PATTERNS 대상
+  - 계좌번호 형태의 숫자열(하이픈 포함)
+  - 송금 앱 링크 URL
+  - Bearer 토큰 · JWT 형태 문자열, X-Internal-Token 값
+  - 카카오 인가 코드 · 카카오 토큰
+  추가 규칙: 요청 · 응답 본문은 로그에 남기지 않음(경로 · 상태 · 소요 시간만)
+end note
+
+' ===== presentation 규약 =====
+note right of security
+  current_member_id: 주인공용 경로의 FastAPI 의존성
+  - 서비스는 JWT를 직접 검증하지 않음. Gateway가 검증 후 X-Member-Id로 전달
+  - 헤더 없음 · UUID 형식 아님 → ServiceError(UNAUTHORIZED, 401)
+  - 반환값: 회원 ID 문자열
+end note
+
+note right of InternalTokenGuard
+  /internal/v1/... 경로의 FastAPI 의존성(verify)
+  - 상수 시간 비교(hmac.compare_digest)로 expected_token과 비교
+  - 없음 · 불일치 → ServiceError(error_code, 401)
+  - error_code는 세 서비스 공통 INTERNAL_TOKEN_INVALID (각 API의 InternalUnauthorized, X-05)
+  - presentation은 Settings를 import하지 않음. bootstrap이 값을 넣어 만듦
+end note
+
+note bottom of error_handlers
+  서비스 오류 → 응답 변환 규칙(경로 함수 안에서 try/except로 변환하지 않음)
+  - ServiceError → status_code + ErrorResponse(code, message)
+  - RequestValidationError(FastAPI 요청 모델 검증) → 422 + ErrorResponse
+    validation_code는 각 API 명세 값: funding VALIDATION_FAILED,
+    member · share VALIDATION_FAILED. member · share는 details 채움
+  - 그 밖의 예외는 FastAPI 기본 500(본문에 내부 정보 없음), 로그는 마스킹 필터 적용
+  - 429는 Gateway가 응답하므로 서비스 처리기 없음
+end note
+
+note bottom of response_headers
+  모든 응답에 Cache-Control: no-store (각 API 명세 공통 규칙)
+  X-Robots-Tag(noindex)는 친구용 · 미리보기 경로만 해당하므로 서비스별 경로에서 붙임
+end note
+
+note bottom of bootstrap
+  조립 순서: load_settings → configure_logging → 어댑터 생성 → 서비스 생성
+  presentation의 create_app(service=None, guard=None)은 값이 없을 때만 bootstrap 호출
+  공통 어댑터 생성 범위
+  - funding: SystemClock, SqlUnitOfWork, PostgresActivityLogRepository, InternalTokenGuard
+  - member: InternalHttpClient(→ funding), InternalTokenGuard
+  - share: PostgresActivityLogRepository, InternalHttpClient(→ funding), InternalTokenGuard
+  create_service 반환 타입은 서비스별(AuthService, FundingService 등)
+end note
+
+@enduml

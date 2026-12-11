@@ -1,0 +1,184 @@
+@startuml 05-보태기보냈어요
+!theme mono
+
+title F5 보태기 · 송금 완료 신고 - 외부 시퀀스 (UFR-JOIN-010 ~ 100, AFR-FUND-010)
+
+actor "친구" as friend
+participant "웹 앱" as web
+participant "API Gateway" as gw
+participant "funding" as funding
+participant "키 관리" as kms
+participant "친구의 송금 앱(E)" as payapp
+actor "운영자" as operator
+
+note over web, funding
+친구는 로그인 없음. 초대 토큰(경로) + 신고 ID · 수정 토큰(브라우저 저장소)으로 식별.
+친구용 응답에 목표 금액 · 선물 가격 · 1인당 부담액 · 개별 금액 · 친구 이름 필드 없음.
+서비스 간 호출 없음. 모든 응답 Cache-Control: no-store
+end note
+
+== 가입 없이 초대 보기 · 모인 정도 · 추천 금액 (UFR-JOIN-010 ~ 030) ==
+friend -> web : 단톡방 초대 링크 열기
+web -> gw : GET /api/v1/invitations/{inviteToken}
+gw -> funding : 친구용 요약 조회 (인증 없음)
+alt 진행 중
+    funding --> gw : 200 {status: OPEN, ownerNickname, gift{name, photoUrl, shopUrl}, progressPercent,\ncheerCount, rules, deadlineAt, recommendedAmounts[]}
+    note right of funding : 추천 금액은 계산 규칙(FR-14), AI 아님.\nprogressPercent 는 20 단위 구간값, 100은 목표 도달 종료 때만.\n친구 신고는 처음 신고 금액으로 셈, 내 신고 헤더가 맞으면 내 신고 제외\n(ADR-017 #4, FR-27 승인 대기)
+    gw --> web : 200
+    web -> web : 브라우저 저장소에서 이 초대의 신고 ID · 진행 단계 확인 (JOIN-070)
+    web --> friend : 초대 화면 (보태기 버튼, 문의 · 신고 창구 주소 한 줄)
+else 종료(목표 도달 · 마감)
+    funding --> gw : 200 {status: CLOSED_GOAL | CLOSED_DEADLINE, rules, recommendedAmounts: []}
+    gw --> web : 200
+    web --> friend : "다 모였어요 / 마감됐어요" (받을 곳 · 보태기 숨김)
+else 없는 토큰 · 작성 중 · 멈춤 · 정리됨 (구분하지 않음)
+    funding --> gw : 404 {code: FUNDING_UNAVAILABLE}
+    gw --> web : 404
+    web --> friend : "지금은 볼 수 없는 펀딩이에요"
+end
+
+opt 이미 신고한 친구가 다시 열기 (UFR-JOIN-070 · 080)
+    web -> gw : GET /api/v1/invitations/{inviteToken}/reports/{reportId}\n(X-Edit-Token)
+    gw -> funding : 내 신고 조회 (수정 토큰 일치 확인)
+    alt 내 신고
+        funding --> gw : 200 {reportId, nickname, amount, editable}
+        gw --> web : 200
+        web --> friend : "이미 보냈어요 신고를 했어요" + 수정 입구
+    else 수정 토큰 불일치
+        funding --> gw : 403 {code: EDIT_TOKEN_MISMATCH}
+        gw --> web : 403
+    else 신고 없음 · 볼 수 없는 펀딩
+        funding --> gw : 404 {code: REPORT_NOT_FOUND | FUNDING_UNAVAILABLE}
+        gw --> web : 404
+    end
+end
+
+== 보탤 금액 정하기 · 송금 앱으로 보내기 (UFR-JOIN-040 · 050) ==
+friend -> web : 추천 금액 버튼 또는 직접 입력
+web -> gw : POST /api/v1/invitations/{inviteToken}/amount-check\n{amount, method: RECOMMENDED_1 ~ 3 | CUSTOM}
+gw -> gw : 요청 횟수 제한 (IP + 초대 토큰 단위)
+gw -> funding : 보탤 금액 확인 (인증 없음)
+note right of funding
+웹 앱은 목표 금액을 모르므로 서버가 판단.
+응답은 "확인 필요" 한 비트만 (ADR-017 목표 금액 역산 방지).
+목표의 50% 초과 · 공통 확인 금액(10만 원) 이상 ·
+펀딩별 하루 확인 상한 초과 중 하나면 true.
+남은 금액 초과 안내는 넣지 않음(남은 금액 노출)
+end note
+alt 진행 중
+    funding --> gw : 200 {needsConfirm}
+    gw --> web : 200
+    alt needsConfirm = true
+        web --> friend : "이 금액이 맞나요?" 확인 창 (FR-15, 확인하면 계속)
+    else needsConfirm = false
+        web --> friend : 다음 단계로
+    end
+else 금액 형식 오류 · 공개 범위 밖 (1원 미만 · 공통 상한 초과)
+    funding --> gw : 422 {code: VALIDATION_FAILED | INVALID_AMOUNT}
+    gw --> web : 422
+else 종료 · 마감 시각 지남
+    funding --> gw : 409 {code: FUNDING_CLOSED}
+    gw --> web : 409
+    web --> friend : 종료 안내
+else 없는 토큰 · 멈춤
+    funding --> gw : 404 {code: FUNDING_UNAVAILABLE}
+    gw --> web : 404
+end
+web -> web : 고른 금액 · 진행 단계를 브라우저 저장소에 보관
+friend -> web : "송금 앱으로 보내기"
+web -> gw : GET /api/v1/invitations/{inviteToken}/receiver
+gw -> gw : 요청 횟수 제한 (IP + 초대 토큰 단위, 값은 설정)
+alt 제한 초과
+    gw --> web : 429 {code: TOO_MANY_REQUESTS} (Retry-After)
+    web --> friend : 잠시 뒤 다시 시도 안내
+else 통과
+    gw -> funding : 받을 곳 조회
+    funding -> kms : 받을 곳 복호화 (진행 중일 때만)
+    kms --> funding : 평문
+    alt 진행 중
+        funding --> gw : 200 {type, transferLink | bankCode, bankName, accountNumber, holderName,\nholderNameNoticeCode, guideCode} (Cache-Control: no-store)
+        gw --> web : 200
+    else 종료 · 마감 시각 지남 · 인원 상한
+        funding --> gw : 409 {code: FUNDING_CLOSED | PARTICIPANT_LIMIT}
+        gw --> web : 409
+        web --> friend : 종료 · 인원 다 참 안내 (받을 곳 표시 안 함)
+    else 없는 토큰 · 멈춤
+        funding --> gw : 404 {code: FUNDING_UNAVAILABLE}
+        gw --> web : 404
+        web --> friend : "지금은 볼 수 없는 펀딩이에요"
+    end
+end
+
+alt 송금 앱 링크
+    web -> payapp : 송금 앱 링크 열기 (주인공이 붙인 링크)
+else 계좌번호
+    web --> friend : 계좌번호 표시 + 복사 버튼
+    friend -> payapp : 직접 송금 앱 실행
+end
+friend -> payapp : 금액 확인 후 송금
+note over payapp
+**송금은 서비스를 거치지 않음.**
+친구의 송금 앱 -> 주인공 계좌로 바로 감 (NFR-13).
+서비스는 결제 · 정산 · 돈 보관을 하지 않으며 송금 결과를 받지 않음
+end note
+payapp --> friend : 송금 완료 (서비스로 알림 없음)
+
+== "보냈어요" 신고 (UFR-JOIN-060 · 070 · 090, UFR-FUND-100) ==
+friend -> web : 웹 앱으로 돌아와 "보냈어요" (별명 · 금액 확인)
+web -> web : 신고 ID(UUID) 생성 후 브라우저 저장소에 보관 (재시도 시 같은 ID)
+web -> gw : POST /api/v1/invitations/{inviteToken}/reports\n{reportId, nickname, amount}
+gw -> gw : 요청 횟수 제한
+gw -> funding : 신고 요청
+note right of funding
+펀딩 행 잠금 -> 종료 여부 확인 -> 신고 저장(신고 ID 중복 무시)
+-> 합계 갱신 -> 목표 도달 시 즉시 종료 + 받을 곳 숨김
+-> 측정 기록. 한 트랜잭션 (내부 시퀀스 참조)
+end note
+alt 저장 (첫 요청)
+    funding --> gw : 201 {reportId, editToken, progressPercent(20 단위 구간값, 내 신고 제외 → 신고 전과 같음),\ncheerCount, closed: true|false}
+    gw --> web : 201
+    web -> web : 수정 토큰 보관
+    web --> friend : 고마움 화면 (목표 도달이면 "다 모였어요")
+else 같은 신고 ID 재전송
+    funding --> gw : 200 {reportId, editToken, ...} (이전 결과 그대로)
+    gw --> web : 200
+else 이미 종료됨 · 참여 인원 상한
+    funding --> gw : 409 {code: FUNDING_CLOSED | PARTICIPANT_LIMIT}
+    gw --> web : 409
+    web --> friend : "이미 끝난 펀딩이에요" 안내 (신고 저장 안 됨)
+else 별명 없음 · 금액 범위 위반
+    funding --> gw : 422 {code: NICKNAME_REQUIRED | INVALID_AMOUNT}
+    gw --> web : 422
+else 없는 토큰 · 멈춤
+    funding --> gw : 404 {code: FUNDING_UNAVAILABLE}
+    gw --> web : 404
+else 커밋 실패
+    funding --> gw : 503 {code: SAVE_FAILED}
+    gw --> web : 503
+    web --> friend : 다시 누르기 안내 (같은 신고 ID로 재전송)
+end
+
+== 종료 전 내 신고 수정 (UFR-JOIN-080, P1) ==
+opt 금액을 잘못 씀
+    friend -> web : 수정 입구에서 금액 고치기
+    web -> gw : PATCH /api/v1/invitations/{inviteToken}/reports/{reportId}\n(X-Edit-Token) {nickname, amount}
+    gw -> funding : 신고 수정 (토큰 일치 + 진행 중일 때만, 합계 재계산)
+    funding --> gw : 200 {reportId, progressPercent, closed} 또는 403 {code: EDIT_TOKEN_MISMATCH}\n/ 404 {code: FUNDING_UNAVAILABLE | REPORT_NOT_FOUND} / 409 {code: FUNDING_CLOSED | EDIT_LIMIT_REACHED}\n/ 422 {code: NICKNAME_REQUIRED | INVALID_AMOUNT}
+    gw --> web : 응답
+end
+
+== 문제 펀딩 신고하기 (UFR-JOIN-100, P1) ==
+opt 친구가 사칭 의심
+    friend -> web : 화면 아래 문의 · 신고 창구 주소 누름 (v0.1 은 접수 화면 없음)
+    web -> gw : POST /api/v1/invitations/{inviteToken}/events\n{event: ABUSE_CONTACT_OPENED}
+    gw -> funding : 측정 기록만 남김
+    funding --> gw : 202
+end
+
+== 신고 받은 펀딩 멈추기 (AFR-FUND-010, P1) ==
+opt 운영자 내부 절차 (외부 미공개 경로)
+    operator -> funding : POST /internal/v1/fundings/{fundingId}/pause\n{reasonCode, memo} (X-Operator-Id, 내부 토큰 · 운영자 인증, 방식은 물리 설계)
+    funding --> operator : 200 {fundingId, status: PAUSED, changedAt} (받을 곳 숨김)
+end
+
+@enduml

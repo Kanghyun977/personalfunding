@@ -1,0 +1,2921 @@
+openapi: 3.0.3
+info:
+  title: wishmoa funding 서비스 API
+  version: 1.0.0
+  description: |
+    생일 선물 펀딩(wishmoa) funding 서비스 API 명세 (v0.1 시범 운영판, 2026-12-11, 작성: 아키).
+
+    ## 범위
+    - 주인공용 `/api/v1/fundings/**` : 카카오 로그인 주인공 전용. Gateway가 자체 토큰(JWT)을 검증한 뒤
+      회원 ID를 내부 헤더 `X-Member-Id`로 전달함 (funding은 토큰을 직접 검증하지 않음)
+    - 친구용 `/api/v1/invitations/{inviteToken}/**` : 로그인 없음. 초대 토큰(경로) + 신고 ID · 수정 토큰으로 식별
+    - 내부 `/internal/v1/fundings/**` : Gateway 미경유, 외부 비공개. 서비스 간 호출(S1-a · S1-b · S2) · 주기 작업 ·
+      운영자 내부 절차 전용. 내부 호출 토큰(`X-Internal-Token`) 필수
+
+    ## 지키는 규칙
+    - 결제 · 정산 API 없음. 돈은 친구의 송금 앱에서 주인공 계좌로 바로 감 (NFR-13). 서비스는 "보냈어요" 신고만 기록함
+    - 친구용 응답 스키마(`Invitation*`)에는 목표 금액 · 선물 가격 · 1인당 예상 부담액 · 개별 신고 금액 ·
+      다른 친구 이름 필드가 없음 (NFR-10). 주인공용 스키마(`Funding*`)와 분리함.
+      예외: 내 신고 조회(`MyReportResponse`)는 본인이 쓴 금액만 돌려줌
+    - 추천 금액은 정해진 계산 규칙(FR-14)이며 AI 기능 아님 (PRD WN-07)
+    - 목표 금액 역산 방지 (ADR-017, HighLevel 13.2.5): 친구용 응답 조합으로 목표 금액을 추정하지 못하게 함
+      - 보탤 금액 확인은 "확인 필요" 한 비트(`needsConfirm`)만 돌려줌. 가능 · 불가 · 남은 금액 초과를 따로 알리지 않음
+      - 친구가 쓸 수 있는 금액 범위는 공개 상수(1원 이상 · 공통 상한 이하)로만 검사함. 목표 금액 기준 422 없음
+      - 친구용 모인 %(ADR-017 #4, 재리뷰 보완): ① 친구 신고는 "처음 신고 금액"으로만 셈(수정은 친구용 %에 반영 안 함)
+        ② 신고 · 수정 응답과 수정 토큰을 함께 보낸 초대 요약은 그 친구 자신의 신고를 뺀 합계로 셈
+        ③ 20 단위 구간값(내림, 0 · 20 · 40 · 60 · 80), 100은 목표 도달 종료 때만. 신고 전 % 필드 없음.
+        주인공용 % · 목표 도달 판정 · 정정은 실제(수정 반영) 금액 그대로
+      - 친구 신고 수정은 신고 1건당 3회까지(설정값). 넘으면 409 EDIT_LIMIT_REACHED
+    - 모든 응답 `Cache-Control: no-store`. 친구용 응답 · 초대 링크는 `X-Robots-Tag: noindex`
+    - 시각은 UTC ISO-8601(`date-time`), 금액은 원 단위 정수
+
+    ## 펀딩 상태 (`FundingStatus`)
+    | 값 | 뜻 | 친구용 경로 |
+    |----|----|------------|
+    | DRAFT | 작성 중(열기 전) | 404 FUNDING_UNAVAILABLE |
+    | OPEN | 진행 중 | 정상 |
+    | CLOSED_GOAL | 종료(목표 도달) | 요약만 200, 받을 곳 · 신고 409 FUNDING_CLOSED |
+    | CLOSED_DEADLINE | 종료(마감 시각) | 요약만 200, 받을 곳 · 신고 409 FUNDING_CLOSED |
+    | PAUSED | 멈춤(운영자) | 404 FUNDING_UNAVAILABLE (없는 펀딩과 구분하지 않음) |
+    | PURGED | 정리됨(보관 기간 지남, 식별 항목 삭제) | 404 FUNDING_UNAVAILABLE |
+
+    진행 중이라도 마감 시각이 지났으면 친구 화면 · 받을 곳 · 신고는 CLOSED_DEADLINE과 같게 처리함
+    (주기 작업 반영 전 틈을 막음).
+
+    ## 에러 표준
+    - 본문은 공통 `ErrorResponse` (`code`, `message`, 선택 `missingFields`)
+    - 404: 없음 · 남의 펀딩(존재를 알리지 않음) · 친구에게 볼 수 없는 펀딩
+    - 409: 상태 충돌(이미 열림 · 종료 · 정정 기간 끝 등)
+    - 422: 입력 검증 실패(형식 · 범위 · 업무 규칙). 형식 오류도 400 대신 422로 통일함 (FastAPI 기본과 같음)
+    - 429: Gateway 요청 횟수 제한(IP + 초대 토큰 단위, 값은 설정)
+    - 웹 앱은 `code`로 안내 문구를 고르고 `message`는 개발 확인용으로만 씀
+
+    ## 근거 수준
+    상태 DRAFT · PURGED, amount-check 경로, 마감 저장의 생일 날짜는 시퀀스 단계 [아키 판단]이며
+    이 명세에서 확정함. FR-27 모인 정도(`progressPercent`)는 담당자 승인 대기 항목임.
+    2026-12-11 HighLevel 리뷰 반영: 목표 금액 역산 방지(ADR-017)로 친구용 금액 확인 · 신고 · 수정 응답을 바꿈.
+    같은 날 가디언 재리뷰 보완: 친구용 %를 처음 신고 금액 · 본인 제외 · 20 단위로 계산(본인 수정 역산 경로 차단).
+    한 사람 위쪽 한도를 목표 금액 대신 공통 상한으로 둔 점은 담당자 확인 필요(FR-15 한도 문구).
+servers:
+  - url: https://virtserver.swaggerhub.com/workspace/funding/1.0.0
+    description: SwaggerHub Mock Server
+  - url: http://localhost:8080
+    description: 로컬 API Gateway (주인공용 · 친구용 경로)
+  - url: http://localhost:8082
+    description: 로컬 funding 서비스 직접 호출 (내부 경로 시험용, 포트는 물리 설계에서 확정)
+tags:
+  - name: Funding
+    description: 주인공 펀딩 만들기 · 조회 · 열기 (UFR-FUND, UFR-MEM-020)
+  - name: Receiver
+    description: 주인공 받을 곳(송금 앱 링크 · 계좌번호) 저장 (UFR-RECV)
+  - name: Correction
+    description: 종료 뒤 신고 정정 · 입금 더하기 · 다 받았어요 (UFR-JOIN-110 · 120, UFR-FUND-120)
+  - name: Invitation
+    description: 친구용 초대 보기 · 보태기 · 보냈어요 신고 (UFR-JOIN-010 ~ 100)
+  - name: Internal
+    description: 서비스 간 내부 호출 (S1-a · S1-b · S2)
+  - name: Operation
+    description: 운영자 내부 절차 · 주기 작업 (AFR-FUND-010, UFR-FUND-110, UFR-RECV-030, NFR-SYS-070)
+
+paths:
+  # ============================================================
+  # 주인공용 (Bearer, Gateway가 X-Member-Id 전달)
+  # ============================================================
+  /api/v1/fundings:
+    post:
+      tags: [Funding]
+      summary: 펀딩 초안 만들기
+      description: |
+        작성 중(DRAFT) 펀딩을 만듦. 회원당 작성 중 초안은 1건이며, 이미 있으면 기존 초안을 200으로 돌려줌.
+        진행 중 펀딩이 있거나 마지막 개설 뒤 365일이 지나지 않았으면 409.
+      operationId: createFunding
+      x-user-story: UFR-FUND-010
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FundingCreateRequest'
+      responses:
+        '200':
+          description: 기존 작성 중 초안 반환
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingCreateResponse'
+        '201':
+          description: 새 초안 생성
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingCreateResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = ACTIVE_FUNDING_EXISTS · YEARLY_LIMIT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ACTIVE_FUNDING_EXISTS:
+                  value:
+                    code: ACTIVE_FUNDING_EXISTS
+                    message: 이미 진행 중인 펀딩이 있어요
+                YEARLY_LIMIT:
+                  value:
+                    code: YEARLY_LIMIT
+                    message: 펀딩은 1년에 한 번 열 수 있어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+
+  /api/v1/fundings/{fundingId}:
+    get:
+      tags: [Funding]
+      summary: 주인공 펀딩 화면 조회
+      description: |
+        주인공 전용 화면 값. 목표 금액 · 모인 %(100% 초과 그대로) · 축하한 사람 별명 · 1인당 예상 부담액 ·
+        받을 곳 가림값 · 정정 가능 여부를 포함함. 개별 신고 금액은 넣지 않음(정정 목록에서만).
+        열기 전 마지막 확인 화면(UFR-FUND-070)도 이 응답을 씀. 남의 펀딩 · 정리된 펀딩은 404.
+      operationId: getOwnerFunding
+      x-user-story: [UFR-MEM-020, UFR-JOIN-020, UFR-FUND-070, UFR-FUND-110]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      responses:
+        '200':
+          description: 주인공용 펀딩 화면 값
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingOwnerResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/fundings/{fundingId}/gift:
+    patch:
+      tags: [Funding]
+      summary: 선물 정보 저장
+      description: 작성 중 펀딩에만 허용. 사진 키 · 쇼핑몰 주소 중 하나 이상 필수. 사진은 share에 먼저 올려 받은 키만 전달.
+      operationId: updateGift
+      x-user-story: UFR-FUND-010
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GiftUpdateRequest'
+      responses:
+        '200':
+          description: 저장된 선물 정보
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GiftResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_ALREADY_OPEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_ALREADY_OPEN:
+                  value:
+                    code: FUNDING_ALREADY_OPEN
+                    message: 연 뒤에는 고칠 수 없어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · GIFT_SOURCE_REQUIRED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                GIFT_SOURCE_REQUIRED:
+                  value:
+                    code: GIFT_SOURCE_REQUIRED
+                    message: 사진이나 쇼핑몰 주소 중 하나는 꼭 넣어 주세요
+
+  /api/v1/fundings/{fundingId}/burden-estimate:
+    get:
+      tags: [Funding]
+      summary: 1인당 예상 부담액 계산
+      description: |
+        목표 금액 ÷ 함께할 친구 수. 평소 선물값(없으면 5만 원)보다 크면 안내 코드를 돌려줌(막지 않음).
+        정해진 계산 규칙만 사용(AI 아님). 주인공 전용 값이며 친구 응답에는 없음.
+      operationId: getBurdenEstimate
+      x-user-story: [UFR-FUND-030, UFR-FUND-040]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+        - name: targetAmount
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          example: 300000
+        - name: friendCount
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+          example: 6
+        - name: usualGiftAmount
+          in: query
+          required: false
+          description: 평소 친구끼리 주고받는 선물값. 없으면 50000으로 계산
+          schema:
+            type: integer
+            minimum: 1
+          example: 50000
+      responses:
+        '200':
+          description: 1인당 예상 부담액
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BurdenEstimateResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+
+  /api/v1/fundings/{fundingId}/target:
+    patch:
+      tags: [Funding]
+      summary: 목표 금액 저장
+      description: 작성 중 펀딩에만 허용. 5만 원 이상 · 시범 운영 상한(설정값, 기본 100만 원) 이하.
+      operationId: updateTarget
+      x-user-story: UFR-FUND-020
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TargetUpdateRequest'
+      responses:
+        '200':
+          description: 저장된 목표 금액
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_ALREADY_OPEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_ALREADY_OPEN:
+                  value:
+                    code: FUNDING_ALREADY_OPEN
+                    message: 연 뒤에는 고칠 수 없어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · TARGET_OUT_OF_RANGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                TARGET_OUT_OF_RANGE:
+                  value:
+                    code: TARGET_OUT_OF_RANGE
+                    message: 목표 금액은 5만 원 이상 100만 원 이하로 정해 주세요
+
+  /api/v1/fundings/{fundingId}/receiver:
+    put:
+      tags: [Receiver]
+      summary: 받을 곳 저장 (송금 앱 링크 또는 계좌번호)
+      description: |
+        작성 중 펀딩에만 허용. 값은 암호화해 보관하고 응답에는 가림값만 돌려줌.
+        요청 본문은 로그에 기록하지 않음. 서비스는 돈을 받거나 보관하지 않음.
+      operationId: saveReceiver
+      x-user-story: [UFR-RECV-010, UFR-RECV-020]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiverUpdateRequest'
+            examples:
+              transferLink:
+                summary: 송금 앱 링크
+                value:
+                  type: TRANSFER_LINK
+                  transferLink: https://qr.kakaopay.com/Ej7abc123
+                  ownerConfirmed: true
+              bankAccount:
+                summary: 계좌번호
+                value:
+                  type: BANK_ACCOUNT
+                  bankCode: '088'
+                  accountNumber: 110-123-456789
+                  holderName: 김민지
+      responses:
+        '200':
+          description: 저장 결과(가림값)
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiverSummaryResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_ALREADY_OPEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_ALREADY_OPEN:
+                  value:
+                    code: FUNDING_ALREADY_OPEN
+                    message: 연 뒤에는 고칠 수 없어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · INVALID_LINK · SELF_CHECK_REQUIRED · INVALID_ACCOUNT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                INVALID_LINK:
+                  value:
+                    code: INVALID_LINK
+                    message: 송금 링크를 다시 확인해 주세요
+                SELF_CHECK_REQUIRED:
+                  value:
+                    code: SELF_CHECK_REQUIRED
+                    message: 내 링크가 맞는지 확인해 주세요
+                INVALID_ACCOUNT:
+                  value:
+                    code: INVALID_ACCOUNT
+                    message: 계좌 정보를 다시 확인해 주세요
+
+  /api/v1/fundings/{fundingId}/rules:
+    patch:
+      tags: [Funding]
+      summary: 모자랄 때 · 남을 때 처리 기준 저장
+      description: 작성 중 펀딩에만 허용. 두 값 모두 필수, 미리 골라진 값 없음. 서비스가 돌려주거나 기부하는 선택지 없음.
+      operationId: updateRules
+      x-user-story: UFR-FUND-050
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RulesUpdateRequest'
+      responses:
+        '200':
+          description: 저장된 처리 기준
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RulesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_ALREADY_OPEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_ALREADY_OPEN:
+                  value:
+                    code: FUNDING_ALREADY_OPEN
+                    message: 연 뒤에는 고칠 수 없어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+
+  /api/v1/fundings/{fundingId}/deadline:
+    patch:
+      tags: [Funding]
+      summary: 생일 날짜 · 마감 시각 저장
+      description: |
+        작성 중 펀딩에만 허용. 생일 날짜는 오늘(한국 시간) 이후 ~ 30일째(설정값)까지,
+        마감 시각은 지금보다 뒤 · 생일 날짜 00:00(한국 시간)보다 앞. 화면 기본값은 생일 전날 23:59(한국 시간).
+        저장은 UTC.
+      operationId: updateDeadline
+      x-user-story: UFR-FUND-060
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeadlineUpdateRequest'
+      responses:
+        '200':
+          description: 저장된 생일 날짜 · 마감 시각
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeadlineResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_ALREADY_OPEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_ALREADY_OPEN:
+                  value:
+                    code: FUNDING_ALREADY_OPEN
+                    message: 연 뒤에는 고칠 수 없어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · BIRTHDAY_PASSED · BIRTHDAY_TOO_FAR · DEADLINE_IN_PAST · DEADLINE_AFTER_BIRTHDAY
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                BIRTHDAY_PASSED:
+                  value:
+                    code: BIRTHDAY_PASSED
+                    message: 생일이 이미 지났어요
+                BIRTHDAY_TOO_FAR:
+                  value:
+                    code: BIRTHDAY_TOO_FAR
+                    message: 생일이 너무 멀어요
+                DEADLINE_IN_PAST:
+                  value:
+                    code: DEADLINE_IN_PAST
+                    message: 마감 시각은 지금 뒤로 정해 주세요
+                DEADLINE_AFTER_BIRTHDAY:
+                  value:
+                    code: DEADLINE_AFTER_BIRTHDAY
+                    message: 마감 시각은 생일 전으로 정해 주세요
+
+  /api/v1/fundings/{fundingId}/open:
+    post:
+      tags: [Funding]
+      summary: 펀딩 열기
+      description: |
+        다섯 가지 내용(선물 · 목표 · 받을 곳 · 처리 기준 · 마감)을 다시 검사하고 초대 토큰(무작위 128비트 이상)을 만듦.
+        목표 금액 기준 등급(일반 · 고액 · 프리미엄)을 붙임(UFR-FUND-090).
+        이미 진행 중이면 기존 결과를 200으로 돌려줌(멱등). `Idempotency-Key` 권장.
+      operationId: openFunding
+      x-user-story: [UFR-FUND-070, UFR-FUND-090]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FundingOpenRequest'
+      responses:
+        '200':
+          description: 열기 결과 (처음 열기 · 다시 누름 모두 200)
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingOpenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = ACTIVE_FUNDING_EXISTS · YEARLY_LIMIT · DEADLINE_PASSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ACTIVE_FUNDING_EXISTS:
+                  value:
+                    code: ACTIVE_FUNDING_EXISTS
+                    message: 이미 진행 중인 펀딩이 있어요
+                YEARLY_LIMIT:
+                  value:
+                    code: YEARLY_LIMIT
+                    message: 펀딩은 1년에 한 번 열 수 있어요
+                DEADLINE_PASSED:
+                  value:
+                    code: DEADLINE_PASSED
+                    message: 마감 시각이 이미 지났어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = MISSING_ITEMS · RULE_ACK_REQUIRED · TARGET_OUT_OF_RANGE · VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                MISSING_ITEMS:
+                  value:
+                    code: MISSING_ITEMS
+                    message: 펀딩을 열려면 빠진 항목을 채워 주세요
+                    missingFields: [RECEIVER, DEADLINE]
+                RULE_ACK_REQUIRED:
+                  value:
+                    code: RULE_ACK_REQUIRED
+                    message: 처리 기준 확인에 체크해 주세요
+                TARGET_OUT_OF_RANGE:
+                  value:
+                    code: TARGET_OUT_OF_RANGE
+                    message: 목표 금액은 5만 원 이상 100만 원 이하로 정해 주세요
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+
+  /api/v1/fundings/{fundingId}/owner-contribution:
+    put:
+      tags: [Funding]
+      summary: 주인공 몫 먼저 채우기
+      description: |
+        진행 중 펀딩에만 허용. 주인공 몫은 신고 합계에 "주인공 몫" 1건으로 들어가며 축하 인원에는 넣지 않음.
+        다시 보내면 이전 금액을 바꿈(합계 - 이전 + 새 금액). 목표 도달 시 즉시 종료.
+      operationId: putOwnerContribution
+      x-user-story: [UFR-FUND-080, UFR-JOIN-090]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerContributionRequest'
+      responses:
+        '200':
+          description: 반영 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerContributionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_NOT_OPEN · FUNDING_CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_NOT_OPEN:
+                  value:
+                    code: FUNDING_NOT_OPEN
+                    message: 진행 중인 펀딩에서만 할 수 있어요
+                FUNDING_CLOSED:
+                  value:
+                    code: FUNDING_CLOSED
+                    message: 이미 다 모였거나 마감된 펀딩이에요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · INVALID_AMOUNT · OWNER_SHARE_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                INVALID_AMOUNT:
+                  value:
+                    code: INVALID_AMOUNT
+                    message: 금액을 다시 확인해 주세요
+                OWNER_SHARE_TOO_LARGE:
+                  value:
+                    code: OWNER_SHARE_TOO_LARGE
+                    message: 주인공 몫은 목표 금액보다 작아야 해요
+
+  /api/v1/fundings/{fundingId}/reports:
+    get:
+      tags: [Correction]
+      summary: 이름별 신고 목록 조회 (정정 화면)
+      description: |
+        종료된 펀딩의 신고 목록(별명 · 금액 · 종류 · 상태). 개별 금액은 이 응답에만 있음.
+        종료 뒤 7일이 지났거나 "다 받았어요"를 눌렀으면 읽기만 됨(`correctable: false`). 종료 전이면 409.
+      operationId: listFundingReports
+      x-user-story: [UFR-JOIN-110, UFR-FUND-120]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      responses:
+        '200':
+          description: 정정 화면 값
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingReportListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_NOT_CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_NOT_CLOSED:
+                  value:
+                    code: FUNDING_NOT_CLOSED
+                    message: 펀딩이 끝난 뒤에 할 수 있어요
+
+  /api/v1/fundings/{fundingId}/reports/{reportId}/corrections:
+    post:
+      tags: [Correction]
+      summary: 신고 금액 바로잡기 · 확인 안 됨 표시
+      description: |
+        정정 가능 조건(종료 + 종료 뒤 7일 안 + "다 받았어요" 전)에서만 허용. 합계가 바뀌어도 종료 상태는 그대로(FR-22).
+        AMOUNT_FIX는 `amount` 필수, UNCONFIRMED는 `amount` 생략(합계에서 뺌).
+      operationId: createReportCorrection
+      x-user-story: [UFR-JOIN-110, UFR-JOIN-090]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+        - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectionCreateRequest'
+      responses:
+        '200':
+          description: 정정 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CorrectionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 없음 · 본인 펀딩 아님 · 신고 없음. code = FUNDING_NOT_FOUND · REPORT_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_NOT_FOUND:
+                  value:
+                    code: FUNDING_NOT_FOUND
+                    message: 펀딩을 찾을 수 없어요
+                REPORT_NOT_FOUND:
+                  value:
+                    code: REPORT_NOT_FOUND
+                    message: 신고를 찾을 수 없어요
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_NOT_CLOSED · CORRECTION_CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_NOT_CLOSED:
+                  value:
+                    code: FUNDING_NOT_CLOSED
+                    message: 펀딩이 끝난 뒤에 할 수 있어요
+                CORRECTION_CLOSED:
+                  value:
+                    code: CORRECTION_CLOSED
+                    message: 바로잡을 수 있는 기간이 끝났어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · INVALID_AMOUNT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                INVALID_AMOUNT:
+                  value:
+                    code: INVALID_AMOUNT
+                    message: 금액을 다시 확인해 주세요
+
+  /api/v1/fundings/{fundingId}/manual-deposits:
+    post:
+      tags: [Correction]
+      summary: 신고 없이 들어온 입금 더하기
+      description: 정정 가능 조건에서만 허용. 종류 MANUAL 신고 1건으로 합계에 더함.
+      operationId: createManualDeposit
+      x-user-story: [UFR-JOIN-120, UFR-JOIN-090]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualDepositCreateRequest'
+      responses:
+        '201':
+          description: 입금 더하기 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualDepositResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_NOT_CLOSED · CORRECTION_CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_NOT_CLOSED:
+                  value:
+                    code: FUNDING_NOT_CLOSED
+                    message: 펀딩이 끝난 뒤에 할 수 있어요
+                CORRECTION_CLOSED:
+                  value:
+                    code: CORRECTION_CLOSED
+                    message: 바로잡을 수 있는 기간이 끝났어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · NICKNAME_REQUIRED · INVALID_AMOUNT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                NICKNAME_REQUIRED:
+                  value:
+                    code: NICKNAME_REQUIRED
+                    message: 이름을 넣어 주세요
+                INVALID_AMOUNT:
+                  value:
+                    code: INVALID_AMOUNT
+                    message: 금액을 다시 확인해 주세요
+
+  /api/v1/fundings/{fundingId}/receipt-confirmation:
+    post:
+      tags: [Correction]
+      summary: 다 받았어요 확인 · 받을 곳 즉시 삭제
+      description: |
+        종료 + 종료 뒤 7일 안에서만 허용. 받을 곳 값을 즉시 삭제하고 이후 정정 불가.
+        이미 확인했으면 기존 결과를 200으로 돌려줌(멱등). 정정 기간이 끝났으면 409 CORRECTION_CLOSED
+        (받을 곳은 주기 작업이 지움).
+      operationId: confirmReceipt
+      x-user-story: [UFR-FUND-120, UFR-RECV-030]
+      x-controller: FundingRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 마무리 화면 값
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptConfirmationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_NOT_CLOSED · CORRECTION_CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_NOT_CLOSED:
+                  value:
+                    code: FUNDING_NOT_CLOSED
+                    message: 펀딩이 끝난 뒤에 할 수 있어요
+                CORRECTION_CLOSED:
+                  value:
+                    code: CORRECTION_CLOSED
+                    message: 바로잡을 수 있는 기간이 끝났어요
+
+  # ============================================================
+  # 친구용 (인증 없음, 초대 토큰)
+  # ============================================================
+  /api/v1/invitations/{inviteToken}:
+    get:
+      tags: [Invitation]
+      summary: 친구용 초대 요약 조회
+      description: |
+        선물 이름 · 사진 · 주인공 별명 · 모인 % · 축하 인원 · 처리 기준 · 마감 시각 · 추천 금액(진행 중일 때만).
+        목표 금액 · 선물 가격 · 1인당 예상 부담액 · 개별 금액 · 다른 친구 이름은 없음.
+        종료면 `status`가 CLOSED_*이고 `recommendedAmounts`는 빈 배열. 없음 · 작성 중 · 멈춤 · 정리됨은 모두 404.
+        브라우저에 내 신고가 있으면 `X-Report-Id` + `X-Edit-Token`을 함께 보냄 → 모인 %에서 내 신고를 뺌(ADR-017 #4).
+        두 값이 없거나 맞지 않으면 403을 내지 않고 토큰 없는 요청과 똑같이 처리함(토큰 판별기 방지).
+        토큰 없는 요청도 친구 신고는 처음 신고 금액으로만 세므로 수정으로 %가 움직이지 않음.
+      operationId: getInvitationSummary
+      x-user-story: [UFR-JOIN-010, UFR-JOIN-020, UFR-JOIN-030, UFR-FUND-110]
+      x-controller: InvitationRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+        - $ref: '#/components/parameters/OptionalReportIdHeader'
+        - $ref: '#/components/parameters/OptionalEditToken'
+      responses:
+        '200':
+          description: 친구용 초대 요약
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Robots-Tag:
+              $ref: '#/components/headers/RobotsNoIndex'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationSummaryResponse'
+        '404':
+          $ref: '#/components/responses/FundingUnavailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/invitations/{inviteToken}/amount-check:
+    post:
+      tags: [Invitation]
+      summary: 보탤 금액 확인
+      description: |
+        웹 앱은 목표 금액을 모르므로 금액 규칙을 서버가 판단함. 응답에는 판단 결과(참 · 거짓)만 있고
+        목표 · 합계 숫자는 없음.
+        반복 호출로 목표 금액을 추정하지 못하도록 ADR-017을 적용함.
+        - 응답은 `needsConfirm` 한 비트뿐. 아래 둘 중 하나라도 참이면 true
+          ① 금액 > 목표의 50% (FR-15, 딱 50%는 묻지 않음) ② 금액 >= 공통 확인 금액(설정, 기본 10만 원)
+        - "목표까지 남은 금액보다 큼" 안내(UFR-JOIN-040 시나리오 4)는 남은 금액을 드러내므로 이 응답에 넣지 않음.
+          신고 결과 `closed: true`일 때 웹 앱이 "넘친 돈은 '남을 때' 기준" 안내를 보임 (담당자 확인 필요, ADR-017)
+        - 같은 펀딩의 최근 24시간 확인 횟수가 상한(설정, 기본 150회 = 인원 상한 50 × 3)을 넘으면
+          판단 없이 항상 true를 돌려줌 (429로 막지 않아 친구 흐름은 계속됨)
+        - 범위 밖(1원 미만 · 공통 상한 초과)은 공개 상수 기준 422 INVALID_AMOUNT
+        측정 기록에 고른 방법을 남김(같은 기록을 횟수 집계에 씀).
+      operationId: checkContributionAmount
+      x-user-story: UFR-JOIN-040
+      x-controller: InvitationRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AmountCheckRequest'
+      responses:
+        '200':
+          description: 금액 판단 결과
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AmountCheckResponse'
+        '404':
+          $ref: '#/components/responses/FundingUnavailable'
+        '409':
+          $ref: '#/components/responses/FundingClosed'
+        '422':
+          description: 입력 검증 실패. code = VALIDATION_FAILED(형식) · INVALID_AMOUNT(1원 미만 · 공통 상한 초과, 목표 금액과 무관)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                INVALID_AMOUNT:
+                  value:
+                    code: INVALID_AMOUNT
+                    message: 금액을 다시 확인해 주세요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/invitations/{inviteToken}/receiver:
+    get:
+      tags: [Invitation]
+      summary: 송금 앱으로 보내기용 받을 곳 조회
+      description: |
+        "송금 앱으로 보내기" · "계좌번호 복사"를 누를 때마다 호출해 상태를 다시 확인함.
+        진행 중 + 마감 전 + 친구 신고 수 < 인원 상한(설정값, 시범 50명)일 때만 평문 값을 돌려줌.
+        링크가 있으면 링크, 없으면 계좌번호 1개만. 응답 본문은 로그에 기록하지 않음.
+      operationId: getInvitationReceiver
+      x-user-story: UFR-JOIN-050
+      x-controller: InvitationRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+      responses:
+        '200':
+          description: 받을 곳
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationReceiverResponse'
+        '404':
+          $ref: '#/components/responses/FundingUnavailable'
+        '409':
+          description: 종료 · 마감 시각 지남(FUNDING_CLOSED) 또는 참여 인원 상한(PARTICIPANT_LIMIT). 받을 곳 값 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                closed:
+                  value:
+                    code: FUNDING_CLOSED
+                    message: 이미 다 모였거나 마감된 펀딩이에요
+                participantLimit:
+                  value:
+                    code: PARTICIPANT_LIMIT
+                    message: 참여 인원이 다 찼어요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/invitations/{inviteToken}/reports:
+    post:
+      tags: [Invitation]
+      summary: 보냈어요 신고
+      description: |
+        웹 앱이 만든 신고 ID(UUID)로 멱등 처리. 펀딩 행 잠금 → 상태 확인 → 신고 저장 → 합계 갱신 →
+        목표 도달 시 즉시 종료(CLOSED_GOAL) + 받을 곳 숨김을 한 트랜잭션으로 처리함.
+        - 201: 첫 저장. 수정 토큰(= HMAC(서버 비밀키, 신고 ID))을 돌려줌
+        - 200: 같은 신고 ID 재전송(종료 뒤 도착 포함, 종료 전에 저장된 경우). 같은 수정 토큰
+        - 409 FUNDING_CLOSED: 종료 뒤 새 신고(저장하지 않음)
+        - 503 SAVE_FAILED: 커밋 실패. 같은 신고 ID로 다시 보내면 됨
+        - 422 INVALID_AMOUNT: 1원 미만 · 공통 상한 초과만 (목표 금액 기준 아님, ADR-017)
+        응답의 `progressPercent`는 친구용 20 단위 구간값이며 이 신고를 뺀 합계로 셈(ADR-017 #4).
+        그래서 신고 직후 %는 신고 전과 같음. 신고 전 % 필드는 없음.
+        별명 · 금액 외 항목(연락처 등)은 받지 않음.
+      operationId: createReport
+      x-user-story: [UFR-JOIN-060, UFR-JOIN-070, UFR-JOIN-090, UFR-FUND-100]
+      x-controller: InvitationRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportCreateRequest'
+      responses:
+        '200':
+          description: 같은 신고 ID 재전송 - 기존 결과 그대로
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportCreateResponse'
+        '201':
+          description: 신고 저장
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportCreateResponse'
+        '404':
+          $ref: '#/components/responses/FundingUnavailable'
+        '409':
+          description: 종료된 펀딩(FUNDING_CLOSED) 또는 참여 인원 상한(PARTICIPANT_LIMIT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_CLOSED:
+                  value:
+                    code: FUNDING_CLOSED
+                    message: 펀딩은 끝났어요. 이미 보냈다면 주인공에게 직접 알려 주세요
+                PARTICIPANT_LIMIT:
+                  value:
+                    code: PARTICIPANT_LIMIT
+                    message: 참여 인원이 다 찼어요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · NICKNAME_REQUIRED · INVALID_AMOUNT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                NICKNAME_REQUIRED:
+                  value:
+                    code: NICKNAME_REQUIRED
+                    message: 이름을 넣어 주세요
+                INVALID_AMOUNT:
+                  value:
+                    code: INVALID_AMOUNT
+                    message: 금액을 다시 확인해 주세요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/invitations/{inviteToken}/reports/{reportId}:
+    get:
+      tags: [Invitation]
+      summary: 내 신고 조회
+      description: 다시 열었을 때 "이미 보냈어요" 표시용. 수정 토큰이 맞는 본인 신고만 돌려줌.
+      operationId: getMyReport
+      x-user-story: [UFR-JOIN-070, UFR-JOIN-080]
+      x-controller: InvitationRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/EditToken'
+      responses:
+        '200':
+          description: 내 신고
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyReportResponse'
+        '403':
+          $ref: '#/components/responses/EditTokenMismatch'
+        '404':
+          $ref: '#/components/responses/FundingUnavailable'
+    patch:
+      tags: [Invitation]
+      summary: 종료 전 내 신고 수정
+      description: |
+        수정 토큰 일치 + 진행 중 + 마감 전 + 수정 횟수 상한(설정, 기본 3회) 안에서만 허용.
+        합계를 다시 계산하고 목표 도달 시 즉시 종료. 금액 범위는 공개 상수(1원 이상 · 공통 상한 이하)만 검사.
+        수정한 금액은 주인공 화면 · 목표 도달 판정에는 바로 반영되지만 친구용 %에는 반영되지 않음(처음 신고 금액 기준).
+        응답의 `progressPercent`는 친구용 20 단위 구간값이며 이 신고를 뺀 합계로 셈(ADR-017 #4).
+      operationId: updateMyReport
+      x-user-story: [UFR-JOIN-080, UFR-JOIN-090, UFR-FUND-100]
+      x-controller: InvitationRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/EditToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportUpdateRequest'
+      responses:
+        '200':
+          description: 수정 결과
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportUpdateResponse'
+        '403':
+          $ref: '#/components/responses/EditTokenMismatch'
+        '404':
+          $ref: '#/components/responses/FundingUnavailable'
+        '409':
+          description: 종료된 펀딩(FUNDING_CLOSED) 또는 수정 횟수 상한(EDIT_LIMIT_REACHED, 주인공 정정 FR-22 안내)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_CLOSED:
+                  value:
+                    code: FUNDING_CLOSED
+                    message: 이미 다 모였거나 마감된 펀딩이에요
+                EDIT_LIMIT_REACHED:
+                  value:
+                    code: EDIT_LIMIT_REACHED
+                    message: 더 고칠 수 없어요. 주인공에게 알려 주세요
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED · NICKNAME_REQUIRED · INVALID_AMOUNT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+                NICKNAME_REQUIRED:
+                  value:
+                    code: NICKNAME_REQUIRED
+                    message: 이름을 넣어 주세요
+                INVALID_AMOUNT:
+                  value:
+                    code: INVALID_AMOUNT
+                    message: 금액을 다시 확인해 주세요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/invitations/{inviteToken}/events:
+    post:
+      tags: [Invitation]
+      summary: 친구 화면 이벤트 기록
+      description: |
+        정해진 이벤트 이름만 받음(v0.1: 문의 · 신고 창구 열람). 개인정보 없이 측정 기록만 남김.
+        펀딩 유무와 관계없이 항상 202 (토큰 존재 여부를 알리지 않음).
+      operationId: recordInvitationEvent
+      x-user-story: UFR-JOIN-100
+      x-controller: InvitationRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationEventRequest'
+      responses:
+        '202':
+          description: 접수 (본문 없음)
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  # ============================================================
+  # 내부 (Gateway 미경유, X-Internal-Token)
+  # ============================================================
+  /internal/v1/fundings/active:
+    get:
+      tags: [Internal]
+      summary: 로그인 직후 이동 대상 펀딩 조회 (S1-a, member → funding)
+      description: |
+        진행 중이면 주인공 펀딩 화면, 종료 + 정정 기간 안이면 정정 입구가 있는 종료 화면, 그 밖 · 없음은 선물 올리기 화면.
+        호출자 시간 제한 2초, Retry 1회. 실패 시 member가 선물 올리기 화면으로 대체.
+      operationId: getActiveFunding
+      x-user-story: UFR-MEM-020
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      parameters:
+        - name: memberId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 6f1c2a9e-1b7d-4c55-9a3e-0d2b7c1e4f10
+      responses:
+        '200':
+          description: 이동 대상 (없으면 fundingId null)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveFundingResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+
+  /internal/v1/fundings/invitations/{inviteToken}/public-summary:
+    get:
+      tags: [Internal]
+      summary: 초대 토큰으로 공개 요약 조회 (S2, share → funding, 링크 미리보기)
+      description: |
+        목표 금액 · 선물 가격 · 개별 금액 · 받을 곳 필드 없음. `ownerMemberId` · `inviteToken`은 share 내부 전용.
+        멈춤이면 `status: PAUSED`만 채움. 없음 · 작성 중 · 정리됨은 404(share는 기본 카드로 대체).
+      operationId: getPublicSummaryByInviteToken
+      x-user-story: [UFR-SHAR-020, UFR-SHAR-050]
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+      responses:
+        '200':
+          description: 공개 요약
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSummaryResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /internal/v1/fundings/{fundingId}/public-summary:
+    get:
+      tags: [Internal]
+      summary: 펀딩 ID로 공개 요약 조회 (S2, share → funding, 마무리 카드 저장)
+      description: 주인공 일치 · 종료 여부 판단은 share가 함. 없음 · 작성 중 · 정리됨은 404.
+      operationId: getPublicSummaryByFundingId
+      x-user-story: UFR-SHAR-050
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+      responses:
+        '200':
+          description: 공개 요약
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSummaryResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /internal/v1/fundings/photo-key-status:
+    post:
+      tags: [Internal]
+      summary: 사진 키 참조 상태 · 펀딩 존재 여부 일괄 조회 (S2, share 사진 정리 주기 작업)
+      description: |
+        참조 없음(삭제 · 정리됨 · 미사용) 키는 share가 삭제 + CDN 무효화함.
+        fundingIds를 주면 펀딩별 존재 여부(fundings)도 돌려줌. share는 exists=false인 펀딩의
+        마무리 카드와 카드 사진을 지움(NFR-SYS-070). 사진 키 · 펀딩 ID 각각 한 번에 최대 500개,
+        둘 다 비면 422 VALIDATION_FAILED.
+      operationId: getPhotoKeyStatus
+      x-user-story: NFR-SYS-070
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhotoKeyStatusRequest'
+      responses:
+        '200':
+          description: 사진 키별 참조 상태 + 펀딩별 존재 여부
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoKeyStatusResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+
+  /internal/v1/fundings/member-deletions:
+    post:
+      tags: [Internal]
+      summary: 탈퇴 회원 펀딩 데이터 삭제 (S1-b, member → funding)
+      description: 멱등. 이미 지웠거나 펀딩이 없으면 deletedCount 0. 시간 제한 2초, Retry 1회, 실패분은 member 주기 작업이 다시 요청.
+      operationId: deleteMemberFundings
+      x-user-story: [NFR-SYS-070, NFR-23]
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberDeletionRequest'
+      responses:
+        '200':
+          description: 삭제 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberDeletionResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+        '422':
+          description: 입력 검증 실패 (형식 · 범위 · 업무 규칙). code = VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력 형식을 확인해 주세요
+
+  /internal/v1/fundings/{fundingId}/pause:
+    post:
+      tags: [Operation]
+      summary: 신고 받은 펀딩 멈추기 (운영자 내부 절차)
+      description: |
+        진행 중 → 멈춤만 허용. 이미 멈춤이면 기존 결과 200. 멈추면 친구용 경로는 모두 404, 받을 곳 숨김.
+        v0.1은 화면 없음. 운영자 인증 방식 · 접근 경로는 물리 설계에서 확정.
+      operationId: pauseFunding
+      x-user-story: AFR-FUND-010
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+        - $ref: '#/components/parameters/OperatorId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FundingStatusChangeRequest'
+      responses:
+        '200':
+          description: 멈춤 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingStatusChangeResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_NOT_OPEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_NOT_OPEN:
+                  value:
+                    code: FUNDING_NOT_OPEN
+                    message: 진행 중인 펀딩에서만 할 수 있어요
+
+  /internal/v1/fundings/{fundingId}/resume:
+    post:
+      tags: [Operation]
+      summary: 잘못 멈춘 펀딩 되돌리기 (운영자 내부 절차)
+      description: 멈춤 → 진행 중, 마감 시각 전일 때만 허용.
+      operationId: resumeFunding
+      x-user-story: AFR-FUND-010
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/FundingId'
+        - $ref: '#/components/parameters/OperatorId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FundingStatusChangeRequest'
+      responses:
+        '200':
+          description: 되돌리기 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingStatusChangeResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 현재 상태에서 할 수 없음. code = FUNDING_NOT_PAUSED · DEADLINE_PASSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FUNDING_NOT_PAUSED:
+                  value:
+                    code: FUNDING_NOT_PAUSED
+                    message: 멈춘 펀딩만 되돌릴 수 있어요
+                DEADLINE_PASSED:
+                  value:
+                    code: DEADLINE_PASSED
+                    message: 마감 시각이 이미 지났어요
+
+  /internal/v1/fundings/jobs/close-expired:
+    post:
+      tags: [Operation]
+      summary: 마감 시각 지난 펀딩 일괄 종료 (주기 작업)
+      description: 진행 중 + 마감 시각 지남 → CLOSED_DEADLINE, 받을 곳 숨김 + 삭제 기한(종료 + 7일) 기록. 멱등.
+      operationId: closeExpiredFundings
+      x-user-story: UFR-FUND-110
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: 처리 건수
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloseExpiredJobResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+
+  /internal/v1/fundings/jobs/purge-receivers:
+    post:
+      tags: [Operation]
+      summary: 삭제 기한 지난 받을 곳 삭제 (주기 작업)
+      description: 종료 뒤 7일이 지났는데 "다 받았어요"를 누르지 않은 펀딩의 받을 곳을 지움. 멱등.
+      operationId: purgeExpiredReceivers
+      x-user-story: UFR-RECV-030
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: 삭제 건수
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgeReceiversJobResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+
+  /internal/v1/fundings/jobs/purge-expired:
+    post:
+      tags: [Operation]
+      summary: 보관 기간 지난 펀딩 정리 (주기 작업)
+      description: 펀딩 식별 항목(선물 이름 · 사진 키 · 쇼핑몰 주소 · 회원 ID)을 지우고 상태를 PURGED로 바꿈. 멱등.
+      operationId: purgeExpiredFundings
+      x-user-story: NFR-SYS-070
+      x-controller: InternalRouter
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: 정리 건수
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgeExpiredJobResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        member가 발급한 자체 토큰. Gateway가 검증하고 funding에는 `X-Member-Id` 헤더로 회원 ID를 전달함.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: 서비스 간 · 주기 작업 · 운영자 내부 호출 토큰 (내부망 전용, 값은 비밀 저장소)
+
+  headers:
+    CacheControlNoStore:
+      description: 캐시 금지
+      schema:
+        type: string
+        example: no-store
+    RobotsNoIndex:
+      description: 검색 노출 금지
+      schema:
+        type: string
+        example: noindex
+
+  parameters:
+    FundingId:
+      name: fundingId
+      in: path
+      required: true
+      description: 펀딩 ID
+      schema:
+        type: string
+        format: uuid
+      example: 3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11
+    InviteToken:
+      name: inviteToken
+      in: path
+      required: true
+      description: 초대 토큰 (무작위 128비트 이상, URL-safe Base64)
+      schema:
+        type: string
+        minLength: 22
+        maxLength: 64
+        pattern: '^[A-Za-z0-9_-]+$'
+      example: Qm9vbS1iaXJ0aGRheS10b2tlbg
+    ReportId:
+      name: reportId
+      in: path
+      required: true
+      description: 신고 ID (친구 신고는 웹 앱이 만든 UUID)
+      schema:
+        type: string
+        format: uuid
+      example: 9b2e4c1a-7f3d-4e8b-a6c5-1d0f2e3b4a59
+    EditToken:
+      name: X-Edit-Token
+      in: header
+      required: true
+      description: 신고 수정 토큰 (신고 응답으로 받아 브라우저 저장소에 보관)
+      schema:
+        type: string
+      example: k3Jd9fQ2mZ8xV1pL7tR4wY6uB0nC5sE2
+    OptionalReportIdHeader:
+      name: X-Report-Id
+      in: header
+      required: false
+      description: 내 신고 ID (초대 요약에서 내 신고를 모인 %에서 빼는 데만 씀, ADR-017 #4). 없거나 틀려도 오류 없음
+      schema:
+        type: string
+        format: uuid
+    OptionalEditToken:
+      name: X-Edit-Token
+      in: header
+      required: false
+      description: 내 신고 수정 토큰 (`X-Report-Id`와 함께 보낼 때만 씀). 맞지 않으면 토큰 없는 요청과 같게 처리
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: 중복 요청 방지 키 (UUID 권장). 같은 키는 같은 결과
+      schema:
+        type: string
+        maxLength: 64
+      example: 4a1f2c3d-5e6b-4789-90ab-cdef01234567
+    OperatorId:
+      name: X-Operator-Id
+      in: header
+      required: true
+      description: 운영자 식별값 (감사 기록용)
+      schema:
+        type: string
+        maxLength: 64
+      example: op-001
+
+  responses:
+    Unauthorized:
+      description: 인증 실패 (Gateway가 토큰 검증 실패 시 반환)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: UNAUTHORIZED
+            message: 로그인이 필요해요
+    InternalUnauthorized:
+      description: 내부 호출 토큰 없음 · 불일치
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: INTERNAL_TOKEN_INVALID
+            message: 내부 호출 토큰이 올바르지 않음
+    NotFound:
+      description: 없음 또는 본인 펀딩 아님 (존재를 알리지 않음)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: FUNDING_NOT_FOUND
+            message: 펀딩을 찾을 수 없어요
+    FundingUnavailable:
+      description: 친구에게 볼 수 없는 펀딩 (없음 · 작성 중 · 멈춤 · 정리됨 구분하지 않음) 또는 신고 없음
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            funding:
+              value:
+                code: FUNDING_UNAVAILABLE
+                message: 지금은 볼 수 없는 펀딩이에요
+            report:
+              value:
+                code: REPORT_NOT_FOUND
+                message: 신고를 찾을 수 없어요
+    FundingClosed:
+      description: 종료 · 마감 시각 지남
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: FUNDING_CLOSED
+            message: 이미 다 모였거나 마감된 펀딩이에요
+    EditTokenMismatch:
+      description: 수정 토큰 불일치 (남의 신고)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: EDIT_TOKEN_MISMATCH
+            message: 이 신고를 고칠 수 없어요
+    TooManyRequests:
+      description: 요청 횟수 제한 초과 (Gateway)
+      headers:
+        Retry-After:
+          description: 다시 시도까지 초
+          schema:
+            type: integer
+            example: 30
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: TOO_MANY_REQUESTS
+            message: 잠시 뒤 다시 시도해 주세요
+    ServiceUnavailable:
+      description: 저장 실패 (같은 신고 ID로 다시 보내면 멱등 처리)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: SAVE_FAILED
+            message: 저장되지 않았어요. 다시 눌러 주세요
+
+  schemas:
+    # ---------- 공통 ----------
+    ErrorResponse:
+      type: object
+      description: 공통 에러 본문. 웹 앱은 code로 안내 문구를 고름
+      required: [code, message]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          description: 개발 확인용 설명 (화면 문구로 그대로 쓰지 않음)
+          example: 펀딩을 찾을 수 없어요
+        missingFields:
+          type: array
+          description: MISSING_ITEMS일 때 채워야 할 항목
+          items:
+            $ref: '#/components/schemas/FundingItem'
+    ErrorCode:
+      type: string
+      description: |
+        표준 에러 코드.
+        401 UNAUTHORIZED · INTERNAL_TOKEN_INVALID /
+        403 EDIT_TOKEN_MISMATCH /
+        404 FUNDING_NOT_FOUND · FUNDING_UNAVAILABLE · REPORT_NOT_FOUND /
+        409 ACTIVE_FUNDING_EXISTS · YEARLY_LIMIT · FUNDING_ALREADY_OPEN · FUNDING_CLOSED · FUNDING_NOT_CLOSED ·
+        FUNDING_NOT_OPEN · FUNDING_NOT_PAUSED · DEADLINE_PASSED · CORRECTION_CLOSED · PARTICIPANT_LIMIT ·
+        EDIT_LIMIT_REACHED /
+        422 VALIDATION_FAILED · TARGET_OUT_OF_RANGE · GIFT_SOURCE_REQUIRED · INVALID_LINK · SELF_CHECK_REQUIRED ·
+        INVALID_ACCOUNT · BIRTHDAY_PASSED · BIRTHDAY_TOO_FAR · DEADLINE_IN_PAST · DEADLINE_AFTER_BIRTHDAY ·
+        MISSING_ITEMS · RULE_ACK_REQUIRED · OWNER_SHARE_TOO_LARGE · NICKNAME_REQUIRED · INVALID_AMOUNT /
+        429 TOO_MANY_REQUESTS / 503 SAVE_FAILED
+      enum:
+        - UNAUTHORIZED
+        - INTERNAL_TOKEN_INVALID
+        - EDIT_TOKEN_MISMATCH
+        - FUNDING_NOT_FOUND
+        - FUNDING_UNAVAILABLE
+        - REPORT_NOT_FOUND
+        - ACTIVE_FUNDING_EXISTS
+        - YEARLY_LIMIT
+        - FUNDING_ALREADY_OPEN
+        - FUNDING_CLOSED
+        - FUNDING_NOT_CLOSED
+        - FUNDING_NOT_OPEN
+        - FUNDING_NOT_PAUSED
+        - DEADLINE_PASSED
+        - CORRECTION_CLOSED
+        - PARTICIPANT_LIMIT
+        - EDIT_LIMIT_REACHED
+        - VALIDATION_FAILED
+        - TARGET_OUT_OF_RANGE
+        - GIFT_SOURCE_REQUIRED
+        - INVALID_LINK
+        - SELF_CHECK_REQUIRED
+        - INVALID_ACCOUNT
+        - BIRTHDAY_PASSED
+        - BIRTHDAY_TOO_FAR
+        - DEADLINE_IN_PAST
+        - DEADLINE_AFTER_BIRTHDAY
+        - MISSING_ITEMS
+        - RULE_ACK_REQUIRED
+        - OWNER_SHARE_TOO_LARGE
+        - NICKNAME_REQUIRED
+        - INVALID_AMOUNT
+        - TOO_MANY_REQUESTS
+        - SAVE_FAILED
+    FundingStatus:
+      type: string
+      description: 펀딩 상태 (info 표 참조)
+      enum: [DRAFT, OPEN, CLOSED_GOAL, CLOSED_DEADLINE, PAUSED, PURGED]
+      example: OPEN
+    InvitationStatus:
+      type: string
+      description: 친구에게 보이는 표시 상태 (마감 시각이 지난 OPEN은 CLOSED_DEADLINE으로 표시)
+      enum: [OPEN, CLOSED_GOAL, CLOSED_DEADLINE]
+      example: OPEN
+    FundingItem:
+      type: string
+      description: 펀딩 열기에 필요한 다섯 가지 항목
+      enum: [GIFT, TARGET, RECEIVER, RULES, DEADLINE]
+    ShortfallRule:
+      type: string
+      description: |
+        모자랄 때 기준. OWNER_COVERS = 남은 금액은 주인공이 채워 원래 선물을 삼,
+        SWITCH_GIFT = 모인 만큼에 맞는 다른 선물로 바꾸고 마무리 카드에 알림
+      enum: [OWNER_COVERS, SWITCH_GIFT]
+      example: OWNER_COVERS
+    SurplusRule:
+      type: string
+      description: |
+        남을 때 기준. SPEND_ON_GIFT = 선물에 같이 씀(옵션 · 배송비 등),
+        OWNER_RETURNS = 남은 돈은 주인공이 친구들에게 직접 돌려줌
+      enum: [SPEND_ON_GIFT, OWNER_RETURNS]
+      example: SPEND_ON_GIFT
+    AppliedRule:
+      type: string
+      nullable: true
+      description: 종료 뒤 적용되는 기준 한 줄 (합계 < 목표 SHORTFALL, 합계 > 목표 SURPLUS, 같으면 EXACT, 진행 중 null)
+      enum: [SHORTFALL, SURPLUS, EXACT]
+      example: SURPLUS
+    RulesSummary:
+      type: object
+      description: 처리 기준 요약 (친구 · 주인공 공통, 금액 없음)
+      required: [shortfallRule, surplusRule]
+      properties:
+        shortfallRule:
+          $ref: '#/components/schemas/ShortfallRule'
+        surplusRule:
+          $ref: '#/components/schemas/SurplusRule'
+        appliedRule:
+          $ref: '#/components/schemas/AppliedRule'
+    FundingGrade:
+      type: string
+      description: 펀딩 등급 (일반 5만 이상 15만 미만, 고액 15만 이상 30만 이하, 프리미엄 30만 초과 100만 이하)
+      enum: [NORMAL, HIGH, PREMIUM]
+      example: HIGH
+    ReceiverType:
+      type: string
+      enum: [TRANSFER_LINK, BANK_ACCOUNT]
+      example: TRANSFER_LINK
+
+    # ---------- 주인공: 만들기 · 선물 · 목표 ----------
+    FundingCreateRequest:
+      type: object
+      required: [occasion, ownerNickname]
+      properties:
+        occasion:
+          type: string
+          description: 계기 (v0.1은 BIRTHDAY만)
+          enum: [BIRTHDAY]
+          example: BIRTHDAY
+        ownerNickname:
+          type: string
+          minLength: 1
+          maxLength: 20
+          description: 친구 화면에 보일 주인공 별명 (로그인 응답의 nickname을 웹 앱이 전달, 펀딩에 복사 보관)
+          example: 민지
+    FundingCreateResponse:
+      type: object
+      required: [fundingId, status]
+      properties:
+        fundingId:
+          type: string
+          format: uuid
+          example: 3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11
+        status:
+          $ref: '#/components/schemas/FundingStatus'
+    GiftUpdateRequest:
+      type: object
+      description: 사진 키 · 쇼핑몰 주소 중 하나 이상 필수 (없으면 422 GIFT_SOURCE_REQUIRED)
+      required: [name, price]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          example: 무선 이어폰
+        price:
+          type: integer
+          minimum: 1
+          example: 300000
+        shopUrl:
+          type: string
+          format: uri
+          nullable: true
+          maxLength: 2048
+          example: https://shop.example.com/items/123
+        photoKey:
+          type: string
+          nullable: true
+          description: share 사진 올리기로 받은 키
+          example: gift/2026/12/3d6f0a52.jpg
+    GiftResponse:
+      type: object
+      required: [name, price, defaultTargetAmount]
+      properties:
+        name:
+          type: string
+          example: 무선 이어폰
+        price:
+          type: integer
+          example: 300000
+        shopUrl:
+          type: string
+          nullable: true
+          example: https://shop.example.com/items/123
+        photoKey:
+          type: string
+          nullable: true
+          example: gift/2026/12/3d6f0a52.jpg
+        photoUrl:
+          type: string
+          nullable: true
+          description: 표시용 사진 주소 (CDN)
+          example: https://cdn.wishmoa.example/gift/2026/12/3d6f0a52.jpg
+        defaultTargetAmount:
+          type: integer
+          description: 목표 금액 기본값 (= 선물 가격)
+          example: 300000
+    BurdenEstimateResponse:
+      type: object
+      required: [targetAmount, friendCount, perPersonAmountRaw, perPersonAmount]
+      properties:
+        targetAmount:
+          type: integer
+          example: 300000
+        friendCount:
+          type: integer
+          example: 6
+        perPersonAmountRaw:
+          type: integer
+          description: 목표 ÷ 인원 원래 값 (원 단위 내림)
+          example: 50000
+        perPersonAmount:
+          type: integer
+          description: 화면 표시값 (천 원 단위 반올림)
+          example: 50000
+        guideCode:
+          type: string
+          nullable: true
+          description: 1인 부담 안내 코드 (평소 선물값 초과 시 OVER_USUAL_GIFT, 막지 않음)
+          enum: [OVER_USUAL_GIFT]
+          example: null
+    TargetUpdateRequest:
+      type: object
+      required: [targetAmount]
+      properties:
+        targetAmount:
+          type: integer
+          minimum: 1
+          description: 5만 원 이상 · 상한(설정값) 이하. 범위 밖은 422 TARGET_OUT_OF_RANGE
+          example: 300000
+        expectedFriendCount:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 50
+          description: 함께할 친구 수 (주인공 화면의 1인당 예상 부담액 계산용)
+          example: 6
+    TargetResponse:
+      type: object
+      required: [targetAmount, minAmount, maxAmount]
+      properties:
+        targetAmount:
+          type: integer
+          example: 300000
+        expectedFriendCount:
+          type: integer
+          nullable: true
+          example: 6
+        minAmount:
+          type: integer
+          example: 50000
+        maxAmount:
+          type: integer
+          example: 1000000
+
+    # ---------- 주인공: 받을 곳 · 기준 · 마감 ----------
+    ReceiverUpdateRequest:
+      type: object
+      description: |
+        TRANSFER_LINK이면 transferLink · ownerConfirmed(true) 필수,
+        BANK_ACCOUNT이면 bankCode · accountNumber · holderName 필수.
+        형식 오류 422 INVALID_LINK / SELF_CHECK_REQUIRED / INVALID_ACCOUNT
+      required: [type]
+      properties:
+        type:
+          $ref: '#/components/schemas/ReceiverType'
+        transferLink:
+          type: string
+          format: uri
+          nullable: true
+          maxLength: 2048
+          example: https://qr.kakaopay.com/Ej7abc123
+        ownerConfirmed:
+          type: boolean
+          nullable: true
+          description: 주인공이 링크를 직접 열어 확인함 (링크일 때 true 필수)
+          example: true
+        bankCode:
+          type: string
+          nullable: true
+          description: 은행 코드 (금융결제원 3자리)
+          pattern: '^[0-9]{3}$'
+          example: '088'
+        accountNumber:
+          type: string
+          nullable: true
+          description: 숫자와 "-"만
+          pattern: '^[0-9-]{6,30}$'
+          example: 110-123-456789
+        holderName:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 20
+          example: 김민지
+    ReceiverSummaryResponse:
+      type: object
+      description: |
+        받을 곳 가림값 (평문 없음). 받을 곳 행이 있을 때만 옴.
+        삭제("다 받았어요" · 종료 7일 뒤 · 탈퇴) 뒤에는 행이 없어 FundingOwnerResponse.receiver = null (X-03)
+      required: [type, maskedValue]
+      properties:
+        type:
+          $ref: '#/components/schemas/ReceiverType'
+        maskedValue:
+          type: string
+          description: 링크는 "연결됨", 계좌는 은행 이름 + 끝 4자리
+          example: 신한 ****6789
+    RulesUpdateRequest:
+      type: object
+      required: [shortfallRule, surplusRule]
+      properties:
+        shortfallRule:
+          $ref: '#/components/schemas/ShortfallRule'
+        surplusRule:
+          $ref: '#/components/schemas/SurplusRule'
+    RulesResponse:
+      type: object
+      required: [shortfallRule, surplusRule]
+      properties:
+        shortfallRule:
+          $ref: '#/components/schemas/ShortfallRule'
+        surplusRule:
+          $ref: '#/components/schemas/SurplusRule'
+    DeadlineUpdateRequest:
+      type: object
+      required: [birthday, deadlineAt]
+      properties:
+        birthday:
+          type: string
+          format: date
+          description: 생일 날짜 (한국 시간 기준 날짜)
+          example: '2027-02-20'
+        deadlineAt:
+          type: string
+          format: date-time
+          description: 마감 시각 (UTC)
+          example: '2027-02-19T14:59:00Z'
+    DeadlineResponse:
+      type: object
+      required: [birthday, deadlineAt]
+      properties:
+        birthday:
+          type: string
+          format: date
+          example: '2027-02-20'
+        deadlineAt:
+          type: string
+          format: date-time
+          example: '2027-02-19T14:59:00Z'
+
+    # ---------- 주인공: 열기 · 조회 · 주인공 몫 ----------
+    FundingOpenRequest:
+      type: object
+      required: [ruleAcknowledged]
+      properties:
+        ruleAcknowledged:
+          type: boolean
+          description: '"고른 기준은 내가 직접 지켜요" 확인 (true가 아니면 422 RULE_ACK_REQUIRED)'
+          example: true
+    FundingOpenResponse:
+      type: object
+      required: [fundingId, status, inviteToken, inviteUrl, grade, openedAt]
+      properties:
+        fundingId:
+          type: string
+          format: uuid
+          example: 3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11
+        status:
+          $ref: '#/components/schemas/FundingStatus'
+        inviteToken:
+          type: string
+          example: Qm9vbS1iaXJ0aGRheS10b2tlbg
+        inviteUrl:
+          type: string
+          format: uri
+          example: https://wishmoa.example/i/Qm9vbS1iaXJ0aGRheS10b2tlbg
+        grade:
+          $ref: '#/components/schemas/FundingGrade'
+        openedAt:
+          type: string
+          format: date-time
+          example: '2027-02-10T03:00:00Z'
+    OwnerGift:
+      type: object
+      description: 주인공용 선물 정보 (가격 포함)
+      properties:
+        name:
+          type: string
+          example: 무선 이어폰
+        price:
+          type: integer
+          example: 300000
+        shopUrl:
+          type: string
+          nullable: true
+          example: https://shop.example.com/items/123
+        photoKey:
+          type: string
+          nullable: true
+          example: gift/2026/12/3d6f0a52.jpg
+        photoUrl:
+          type: string
+          nullable: true
+          example: https://cdn.wishmoa.example/gift/2026/12/3d6f0a52.jpg
+    FundingOwnerResponse:
+      type: object
+      description: 주인공용 펀딩 화면 값. 작성 중이면 아직 정하지 않은 항목은 null
+      required: [fundingId, status, totalReported, progressPercent, cheerCount, cheererNicknames, correctable]
+      properties:
+        fundingId:
+          type: string
+          format: uuid
+          example: 3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11
+        status:
+          $ref: '#/components/schemas/FundingStatus'
+        gift:
+          allOf:
+            - $ref: '#/components/schemas/OwnerGift'
+          nullable: true
+        targetAmount:
+          type: integer
+          nullable: true
+          example: 300000
+        expectedFriendCount:
+          type: integer
+          nullable: true
+          example: 6
+        perPersonAmount:
+          type: integer
+          nullable: true
+          description: 1인당 예상 부담액 표시값 (주인공 전용)
+          example: 50000
+        totalReported:
+          type: integer
+          description: 신고 합계 (친구 신고 + 주인공 몫 + 입금 더하기, 확인 안 됨 제외)
+          example: 120000
+        progressPercent:
+          type: integer
+          minimum: 0
+          description: 모인 % (합계 ÷ 목표, 100 초과 그대로)
+          example: 40
+        ownerContribution:
+          type: integer
+          nullable: true
+          example: 0
+        cheerCount:
+          type: integer
+          description: 축하한 친구 수 (주인공 몫 · 입금 더하기 제외)
+          example: 3
+        cheererNicknames:
+          type: array
+          description: 축하한 사람 별명 (금액 없음, 확인 안 됨 제외)
+          items:
+            type: string
+          example: [지수, 민호, 하늘]
+        rules:
+          allOf:
+            - $ref: '#/components/schemas/RulesSummary'
+          nullable: true
+        birthday:
+          type: string
+          format: date
+          nullable: true
+          example: '2027-02-20'
+        deadlineAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2027-02-19T14:59:00Z'
+        grade:
+          allOf:
+            - $ref: '#/components/schemas/FundingGrade'
+          nullable: true
+        inviteUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: 연 뒤에만 값 있음
+          example: https://wishmoa.example/i/Qm9vbS1iaXJ0aGRheS10b2tlbg
+        receiver:
+          allOf:
+            - $ref: '#/components/schemas/ReceiverSummaryResponse'
+          nullable: true
+          description: |
+            null = 아직 넣지 않음(DRAFT, missingItems에 RECEIVER) 또는 삭제됨(receiptConfirmedAt 있음 · 종료 7일 지남).
+            삭제 여부를 따로 표시하는 필드는 없음 (X-03)
+        missingItems:
+          type: array
+          description: 열기 전 아직 채우지 않은 항목 (마지막 확인 화면용)
+          items:
+            $ref: '#/components/schemas/FundingItem'
+          example: []
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        correctionUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: 정정 가능 마감 (종료 + 7일)
+          example: null
+        correctable:
+          type: boolean
+          description: 종료 + 7일 안 + 다 받았어요 전
+          example: false
+        receiptConfirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+    OwnerContributionRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: integer
+          minimum: 1
+          description: 목표 금액 미만 (이상이면 422 OWNER_SHARE_TOO_LARGE)
+          example: 50000
+    OwnerContributionResponse:
+      type: object
+      required: [ownerContribution, totalReported, progressPercent, status]
+      properties:
+        ownerContribution:
+          type: integer
+          example: 50000
+        totalReported:
+          type: integer
+          example: 170000
+        progressPercent:
+          type: integer
+          example: 56
+        status:
+          $ref: '#/components/schemas/FundingStatus'
+
+    # ---------- 주인공: 정정 · 다 받았어요 ----------
+    ReportKind:
+      type: string
+      description: FRIEND = 친구 신고, OWNER_SHARE = 주인공 몫, MANUAL = 신고 없이 들어온 입금 더하기
+      enum: [FRIEND, OWNER_SHARE, MANUAL]
+      example: FRIEND
+    ReportStatus:
+      type: string
+      description: ACTIVE = 합계에 포함, UNCONFIRMED = 확인 안 됨(합계 제외)
+      enum: [ACTIVE, UNCONFIRMED]
+      example: ACTIVE
+    ReportItem:
+      type: object
+      description: 정정 화면 신고 한 줄 (주인공 전용, 개별 금액 포함)
+      required: [reportId, nickname, amount, kind, status, reportedAt]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+          example: 9b2e4c1a-7f3d-4e8b-a6c5-1d0f2e3b4a59
+        nickname:
+          type: string
+          example: 지수
+        amount:
+          type: integer
+          example: 30000
+        originalAmount:
+          type: integer
+          nullable: true
+          description: 바로잡기 전 금액 (바로잡은 경우만)
+          example: null
+        kind:
+          $ref: '#/components/schemas/ReportKind'
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+        reportedAt:
+          type: string
+          format: date-time
+          example: '2027-02-12T09:30:00Z'
+        correctedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+    FundingReportListResponse:
+      type: object
+      required: [items, totalReported, targetAmount, progressPercent, unconfirmedCount, correctable, rules]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportItem'
+        totalReported:
+          type: integer
+          example: 320000
+        targetAmount:
+          type: integer
+          example: 300000
+        progressPercent:
+          type: integer
+          example: 106
+        unconfirmedCount:
+          type: integer
+          description: 확인 안 됨 건수 (다 받았어요 재확인 안내용)
+          example: 0
+        correctable:
+          type: boolean
+          example: true
+        correctionUntil:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2027-02-26T14:59:00Z'
+        rules:
+          $ref: '#/components/schemas/RulesSummary'
+    CorrectionCreateRequest:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          description: AMOUNT_FIX = 금액 바로잡기(amount 필수), UNCONFIRMED = 확인 안 됨(합계 제외)
+          enum: [AMOUNT_FIX, UNCONFIRMED]
+          example: AMOUNT_FIX
+        amount:
+          type: integer
+          nullable: true
+          minimum: 1
+          example: 20000
+    CorrectionResponse:
+      type: object
+      required: [report, totalReported, progressPercent, rules]
+      properties:
+        report:
+          $ref: '#/components/schemas/ReportItem'
+        totalReported:
+          type: integer
+          example: 310000
+        progressPercent:
+          type: integer
+          example: 103
+        rules:
+          $ref: '#/components/schemas/RulesSummary'
+    ManualDepositCreateRequest:
+      type: object
+      required: [nickname, amount]
+      properties:
+        nickname:
+          type: string
+          minLength: 1
+          maxLength: 10
+          example: 수진
+        amount:
+          type: integer
+          minimum: 1
+          example: 20000
+    ManualDepositResponse:
+      type: object
+      required: [reportId, kind, totalReported, progressPercent, rules]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+          example: 1c7e5d2b-3a4f-4b6c-8d9e-0f1a2b3c4d5e
+        kind:
+          $ref: '#/components/schemas/ReportKind'
+        totalReported:
+          type: integer
+          example: 330000
+        progressPercent:
+          type: integer
+          example: 110
+        rules:
+          $ref: '#/components/schemas/RulesSummary'
+    ReceiptConfirmationResponse:
+      type: object
+      required: [receiptConfirmedAt, receiverDeleted, rules]
+      properties:
+        receiptConfirmedAt:
+          type: string
+          format: date-time
+          example: '2027-02-21T01:00:00Z'
+        receiverDeleted:
+          type: boolean
+          example: true
+        rules:
+          $ref: '#/components/schemas/RulesSummary'
+        surveyLinkCode:
+          type: string
+          nullable: true
+          description: 마무리 설문 링크 코드 (웹 앱이 주소로 바꿈)
+          example: OWNER_SURVEY_V01
+
+    # ---------- 친구용 (목표 · 가격 · 부담액 · 개별 금액 없음) ----------
+    InvitationGift:
+      type: object
+      description: 친구용 선물 정보 (가격 없음)
+      required: [name]
+      properties:
+        name:
+          type: string
+          example: 무선 이어폰
+        photoUrl:
+          type: string
+          nullable: true
+          example: https://cdn.wishmoa.example/gift/2026/12/3d6f0a52.jpg
+        shopUrl:
+          type: string
+          nullable: true
+          example: https://shop.example.com/items/123
+    InvitationSummaryResponse:
+      type: object
+      description: 친구용 초대 요약. 목표 금액 · 선물 가격 · 1인당 예상 부담액 · 개별 금액 · 친구 이름 필드 없음
+      required: [status, ownerNickname, gift, progressPercent, cheerCount, rules, deadlineAt, recommendedAmounts]
+      properties:
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        ownerNickname:
+          type: string
+          description: 주인공 별명 (펀딩을 만들 때 member 닉네임을 복사해 둔 값)
+          example: 민지
+        gift:
+          $ref: '#/components/schemas/InvitationGift'
+        progressPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          multipleOf: 20
+          description: |
+            모인 % 친구용 구간값 (ADR-017 #4). 친구용 합계 ÷ 목표 × 100을 20 단위로 내림(0 · 20 · 40 · 60 · 80),
+            100은 목표 도달 종료(CLOSED_GOAL)일 때만. 친구용 합계 = 주인공 몫 + 친구 신고(확인 안 됨 제외)의
+            처음 신고 금액 합. 내 신고 헤더가 맞으면 내 신고를 뺌. FR-27 승인 대기
+          example: 40
+        cheerCount:
+          type: integer
+          description: 축하한 친구 수 (주인공 몫 제외)
+          example: 3
+        rules:
+          $ref: '#/components/schemas/RulesSummary'
+        deadlineAt:
+          type: string
+          format: date-time
+          example: '2027-02-19T14:59:00Z'
+        recommendedAmounts:
+          type: array
+          description: 추천 금액 1 ~ 3개 (FR-14 계산 규칙, AI 아님). 진행 중일 때만, 종료면 빈 배열
+          maxItems: 3
+          items:
+            type: integer
+          example: [10000, 30000, 50000]
+    AmountCheckRequest:
+      type: object
+      required: [amount, method]
+      properties:
+        amount:
+          type: integer
+          description: 보탤 금액 (1원 미만 · 공통 상한 초과는 422 INVALID_AMOUNT)
+          example: 30000
+        method:
+          type: string
+          description: 고른 방법 (측정 기록용)
+          enum: [RECOMMENDED_1, RECOMMENDED_2, RECOMMENDED_3, CUSTOM]
+          example: RECOMMENDED_2
+    AmountCheckResponse:
+      type: object
+      description: |
+        "확인 필요" 한 비트만 있음 (ADR-017). 목표 · 합계 · 남은 금액 숫자와 가능 · 불가 · 남은 금액 초과 구분 없음
+      required: [needsConfirm]
+      properties:
+        needsConfirm:
+          type: boolean
+          description: |
+            true면 웹 앱이 "이 금액이 맞나요?" 확인 창을 띄움 (FR-15 포함, 막지 않음).
+            목표의 50% 초과 · 공통 확인 금액 이상 · 펀딩별 하루 확인 상한 초과 중 하나
+          example: false
+    InvitationReceiverResponse:
+      type: object
+      description: |
+        받을 곳 평문 1개. TRANSFER_LINK면 transferLink만, BANK_ACCOUNT면 bankName · accountNumber · holderName만 채움
+      required: [type]
+      properties:
+        type:
+          $ref: '#/components/schemas/ReceiverType'
+        transferLink:
+          type: string
+          format: uri
+          nullable: true
+          example: https://qr.kakaopay.com/Ej7abc123
+        bankCode:
+          type: string
+          nullable: true
+          example: null
+        bankName:
+          type: string
+          nullable: true
+          example: null
+        accountNumber:
+          type: string
+          nullable: true
+          example: null
+        holderName:
+          type: string
+          nullable: true
+          example: null
+        holderNameNoticeCode:
+          type: string
+          nullable: true
+          description: '"주인공이 직접 쓴 이름이에요" 표시 코드 (계좌일 때)'
+          enum: [OWNER_ENTERED_NAME]
+          example: null
+        guideCode:
+          type: string
+          description: 송금 전 확인 안내 문구 코드
+          enum: [CHECK_BEFORE_TRANSFER]
+          example: CHECK_BEFORE_TRANSFER
+    ReportCreateRequest:
+      type: object
+      description: 별명 · 금액만 받음 (연락처 등 다른 항목 없음, NFR-11)
+      required: [reportId, nickname, amount]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+          description: 웹 앱이 만들어 브라우저 저장소에 먼저 보관한 신고 ID (재시도 시 같은 값)
+          example: 9b2e4c1a-7f3d-4e8b-a6c5-1d0f2e3b4a59
+        nickname:
+          type: string
+          minLength: 1
+          maxLength: 10
+          example: 지수
+        amount:
+          type: integer
+          description: 1원 이상 · 공통 상한(목표 금액 위쪽 한도와 같은 값, 시범 100만 원) 이하. 위반 시 422 INVALID_AMOUNT (ADR-017)
+          example: 30000
+    ReportCreateResponse:
+      type: object
+      required: [reportId, editToken, progressPercent, cheerCount, closed]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+          example: 9b2e4c1a-7f3d-4e8b-a6c5-1d0f2e3b4a59
+        editToken:
+          type: string
+          description: 수정 토큰 (HMAC, 같은 신고 ID면 항상 같은 값)
+          example: k3Jd9fQ2mZ8xV1pL7tR4wY6uB0nC5sE2
+        progressPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          multipleOf: 20
+          description: 모인 % 친구용 20 단위 구간값, 이 신고를 뺀 친구용 합계 기준 (ADR-017 #4)
+          example: 40
+        cheerCount:
+          type: integer
+          example: 3
+        closed:
+          type: boolean
+          description: 이 신고로 목표에 도달해 종료됐는지
+          example: false
+    MyReportResponse:
+      type: object
+      description: 본인 신고 (수정 토큰 일치 시). 다른 친구 정보 없음
+      required: [reportId, nickname, amount, editable]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+          example: 9b2e4c1a-7f3d-4e8b-a6c5-1d0f2e3b4a59
+        nickname:
+          type: string
+          example: 지수
+        amount:
+          type: integer
+          description: 본인이 신고한 금액
+          example: 30000
+        editable:
+          type: boolean
+          description: 진행 중 + 마감 전이면 true
+          example: true
+    ReportUpdateRequest:
+      type: object
+      required: [nickname, amount]
+      properties:
+        nickname:
+          type: string
+          minLength: 1
+          maxLength: 10
+          example: 지수
+        amount:
+          type: integer
+          example: 20000
+    ReportUpdateResponse:
+      type: object
+      required: [reportId, progressPercent, closed]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+          example: 9b2e4c1a-7f3d-4e8b-a6c5-1d0f2e3b4a59
+        progressPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          multipleOf: 20
+          description: 모인 % 친구용 20 단위 구간값, 이 신고를 뺀 친구용 합계 기준(수정 금액 미반영, ADR-017 #4)
+          example: 20
+        closed:
+          type: boolean
+          example: false
+    InvitationEventRequest:
+      type: object
+      required: [event]
+      properties:
+        event:
+          type: string
+          description: 허용 목록 이벤트 이름
+          enum: [ABUSE_CONTACT_OPENED]
+          example: ABUSE_CONTACT_OPENED
+
+    # ---------- 내부 ----------
+    ActiveFundingResponse:
+      type: object
+      required: [nextRoute]
+      properties:
+        fundingId:
+          type: string
+          format: uuid
+          nullable: true
+          example: 3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11
+        status:
+          allOf:
+            - $ref: '#/components/schemas/FundingStatus'
+          nullable: true
+        nextRoute:
+          type: string
+          description: FUNDING_HOME = 주인공 펀딩 화면, CLOSED_CORRECTION = 정정 입구가 있는 종료 화면, GIFT_CREATE = 선물 올리기
+          enum: [FUNDING_HOME, CLOSED_CORRECTION, GIFT_CREATE]
+          example: FUNDING_HOME
+    PublicSummaryResponse:
+      type: object
+      description: |
+        share 전용 공개 요약. 목표 금액 · 선물 가격 · 개별 금액 · 받을 곳 없음.
+        ownerMemberId · inviteToken은 내부 전용 (share가 외부 응답에 넣지 않음). PAUSED면 status 외 null
+      required: [fundingId, status]
+      properties:
+        fundingId:
+          type: string
+          format: uuid
+          example: 3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11
+        ownerMemberId:
+          type: string
+          format: uuid
+          nullable: true
+          example: 6f1c2a9e-1b7d-4c55-9a3e-0d2b7c1e4f10
+        inviteToken:
+          type: string
+          nullable: true
+          example: Qm9vbS1iaXJ0aGRheS10b2tlbg
+        giftName:
+          type: string
+          nullable: true
+          example: 무선 이어폰
+        photoKey:
+          type: string
+          nullable: true
+          example: gift/2026/12/3d6f0a52.jpg
+        status:
+          $ref: '#/components/schemas/FundingStatus'
+        appliedRule:
+          type: string
+          nullable: true
+          description: 적용된 처리 기준 선택값 (합계 < 목표면 ShortfallRule 값, 합계 > 목표면 SurplusRule 값, 진행 중 null)
+          enum: [OWNER_COVERS, SWITCH_GIFT, SPEND_ON_GIFT, OWNER_RETURNS]
+          example: SPEND_ON_GIFT
+    PhotoKeyStatusRequest:
+      type: object
+      description: photoKeys · fundingIds 중 하나 이상 필요 (둘 다 비면 422)
+      required: [photoKeys]
+      properties:
+        photoKeys:
+          type: array
+          minItems: 0
+          maxItems: 500
+          items:
+            type: string
+          example: [gift/2026/12/3d6f0a52.jpg]
+        fundingIds:
+          type: array
+          description: share가 알고 있는 연결 펀딩 ID (선택, 마무리 카드의 펀딩). 응답 fundings에 결과가 옴
+          maxItems: 500
+          items:
+            type: string
+            format: uuid
+          example: [3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11]
+    PhotoKeyStatusItem:
+      type: object
+      required: [photoKey, referenced, fundingIds]
+      properties:
+        photoKey:
+          type: string
+          example: gift/2026/12/3d6f0a52.jpg
+        referenced:
+          type: boolean
+          description: 살아 있는 펀딩이 참조 중이면 true
+          example: true
+        fundingIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          example: [3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11]
+        fundingStatus:
+          allOf:
+            - $ref: '#/components/schemas/FundingStatus'
+          nullable: true
+        deleted:
+          type: boolean
+          description: 참조하던 펀딩이 삭제 · 정리됨
+          example: false
+    FundingExistenceItem:
+      type: object
+      description: 요청 fundingIds의 펀딩별 존재 여부 (통합 검증 X-01)
+      required: [fundingId, exists]
+      properties:
+        fundingId:
+          type: string
+          format: uuid
+          example: 3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11
+        exists:
+          type: boolean
+          description: 펀딩 행이 있고 PURGED가 아니면 true. 탈퇴 삭제 · 보관 기간 정리 뒤 false
+          example: true
+        status:
+          allOf:
+            - $ref: '#/components/schemas/FundingStatus'
+          nullable: true
+          description: 행이 있으면 현재 상태(PURGED 포함), 행이 없으면 null
+    PhotoKeyStatusResponse:
+      type: object
+      required: [items, fundings]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhotoKeyStatusItem'
+        fundings:
+          type: array
+          description: 요청 fundingIds 순서대로 1건씩. fundingIds를 안 주면 빈 배열
+          items:
+            $ref: '#/components/schemas/FundingExistenceItem'
+    MemberDeletionRequest:
+      type: object
+      required: [memberId]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+          example: 6f1c2a9e-1b7d-4c55-9a3e-0d2b7c1e4f10
+    MemberDeletionResponse:
+      type: object
+      required: [deletedFundingIds, deletedCount]
+      properties:
+        deletedFundingIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          example: [3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11]
+        deletedCount:
+          type: integer
+          example: 1
+    FundingStatusChangeRequest:
+      type: object
+      required: [reasonCode]
+      properties:
+        reasonCode:
+          type: string
+          description: 멈춤 · 되돌리기 이유 코드
+          enum: [IMPERSONATION_SUSPECTED, FRAUD_REPORTED, OWNER_INQUIRY_RESOLVED, MISTAKEN_PAUSE, OTHER]
+          example: IMPERSONATION_SUSPECTED
+        memo:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: 운영 메모 (개인정보 쓰지 않음)
+          example: 문의 창구 신고 접수 1건
+    FundingStatusChangeResponse:
+      type: object
+      required: [fundingId, status, changedAt]
+      properties:
+        fundingId:
+          type: string
+          format: uuid
+          example: 3d6f0a52-8c1e-4b7a-9f21-5e8c0b9d2a11
+        status:
+          $ref: '#/components/schemas/FundingStatus'
+        changedAt:
+          type: string
+          format: date-time
+          example: '2027-02-12T05:00:00Z'
+    CloseExpiredJobResponse:
+      type: object
+      required: [closedCount]
+      properties:
+        closedCount:
+          type: integer
+          example: 2
+    PurgeReceiversJobResponse:
+      type: object
+      required: [deletedCount]
+      properties:
+        deletedCount:
+          type: integer
+          example: 1
+    PurgeExpiredJobResponse:
+      type: object
+      required: [purgedCount]
+      properties:
+        purgedCount:
+          type: integer
+          example: 0

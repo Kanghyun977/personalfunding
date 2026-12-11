@@ -1,0 +1,52 @@
+@startuml 06-모으기끝내기
+!theme mono
+
+title F6 모으기 끝내기 - 외부 시퀀스 (UFR-FUND-100, UFR-FUND-110)
+
+actor "친구" as friend
+actor "주인공" as owner
+participant "웹 앱" as web
+participant "API Gateway" as gw
+participant "funding" as funding
+participant "주기 작업 트리거" as scheduler
+
+== 목표 도달 즉시 종료 (UFR-FUND-100) ==
+note over web, funding
+목표 도달 종료는 별도 호출 없이 F5 "보냈어요" 신고
+(POST /api/v1/invitations/{inviteToken}/reports) 트랜잭션 안에서 처리됨.
+응답 closed=true 이면 웹 앱이 "다 모였어요" 표시. 종료 기록 뒤 도착한 신고는 409 FUNDING_CLOSED
+end note
+
+== 마감 시각 종료 (UFR-FUND-110) ==
+loop 5분마다 (단일 트리거)
+    scheduler -> funding : POST /internal/v1/fundings/jobs/close-expired\n(내부 토큰, 멱등)
+    note right of funding
+    마감 지난 "진행 중" 펀딩을 조건부 갱신으로 일괄 종료(마감)
+    + 받을 곳 숨김 + 측정 기록. 서비스가 멈춘 동안 지난 것도
+    다음 주기에 따라잡음 (10분 이내 목표)
+    end note
+    funding --> scheduler : 200 {closedCount}
+    alt 내부 호출 토큰 불일치
+        funding --> scheduler : 401 {code: INTERNAL_TOKEN_INVALID}
+    else 실패
+        funding --> scheduler : 5xx
+        note right of scheduler : 다음 주기에 남은 것을 다시 처리 (멱등)
+    end
+end
+
+== 종료 뒤 확인 ==
+friend -> web : 초대 링크 다시 열기
+web -> gw : GET /api/v1/invitations/{inviteToken}
+gw -> funding : 친구용 요약 조회
+funding --> gw : 200 {status: CLOSED_DEADLINE | CLOSED_GOAL, progressPercent, cheerCount,\nrules{shortfallRule, surplusRule, appliedRule}, recommendedAmounts: []}
+gw --> web : 200 (no-store)
+web --> friend : "마감됐어요 / 다 모였어요" (받을 곳 · 보태기 버튼 숨김)
+
+owner -> web : 내 펀딩 화면 열기
+web -> gw : GET /api/v1/fundings/{fundingId} (Bearer)
+gw -> funding : 주인공용 조회 (X-Member-Id)
+funding --> gw : 200 {status, totalReported, targetAmount, progressPercent, rules,\nclosedAt, correctionUntil, correctable}
+gw --> web : 200
+web --> owner : 종료 화면 (고른 처리 기준 표시, 정정 · 다 받았어요 입구)
+
+@enduml

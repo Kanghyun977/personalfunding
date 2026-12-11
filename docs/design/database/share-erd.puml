@@ -1,0 +1,78 @@
+@startuml share-erd
+!theme mono
+
+title share 서비스 - Entity Relationship Diagram (schema: share)
+
+!define TABLE(name,desc) class name as "desc" << (T,#FFAAAA) >>
+!define PK(x) <b>x</b>
+!define FK(x) <i>x</i>
+!define UNIQUE(x) <u>x</u>
+
+hide methods
+hide stereotypes
+
+TABLE(photo, "PHOTO\n(사진 메타)") {
+    PK(photo_key: VARCHAR(64))
+    --
+    UNIQUE(storage_path: VARCHAR(200)) NOT NULL
+    owner_member_id: UUID NOT NULL
+    purpose: VARCHAR(10) NOT NULL
+    width: INTEGER NOT NULL
+    height: INTEGER NOT NULL
+    byte_size: INTEGER NOT NULL
+    uploaded_at: TIMESTAMPTZ NOT NULL
+    --
+    .. 카드 연결 (PURCHASE) ..
+    funding_id: UUID
+    linked_at: TIMESTAMPTZ
+}
+
+TABLE(closing_card, "CLOSING_CARD\n(마무리 카드)") {
+    PK(funding_id: UUID)
+    --
+    owner_member_id: UUID NOT NULL
+    phrase_id: VARCHAR(20) NOT NULL
+    has_extra_line: BOOLEAN NOT NULL
+    FK(photo_key: VARCHAR(64))
+    UNIQUE(invite_token_hash: CHAR(64)) NOT NULL
+    saved_at: TIMESTAMPTZ NOT NULL
+}
+
+TABLE(activity_log, "ACTIVITY_LOG\n(측정 기록)") {
+    PK(log_id: BIGINT)
+    --
+    event_name: VARCHAR(50) NOT NULL
+    occurred_at: TIMESTAMPTZ NOT NULL
+    funding_id: UUID
+    step: VARCHAR(50)
+    choice: VARCHAR(50)
+    amount: NUMERIC(10,4)
+}
+
+closing_card }o--o| photo : photo_key\n(ON DELETE SET NULL)
+
+note right of photo
+  purpose: GIFT | PURCHASE
+  funding_id · linked_at은 함께 채우거나 함께 비움
+  파일: 객체 저장소 photos/{photo_key}.jpg
+  정리(5분 주기): GIFT 미참조 · PURCHASE 미연결 + 24시간
+end note
+
+note right of closing_card
+  펀딩 1개당 1장, funding 외래 키 없음
+  금액 · 계좌 · 친구 이름 컬럼 없음(NFR-10)
+  정리: funding 확인 결과 exists = false일 때만
+end note
+
+note right of activity_log
+  추가 전용(NFR-21). 회원 ID · 이름 · 연락처 ·
+  계좌번호 · 링크 없음. funding 기록과 같은 형식
+  event_name: share_sent | closing_card_saved
+end note
+
+note bottom of activity_log
+  서비스 간 외래 키 없음
+  funding_id · owner_member_id는 UUID 값만 보관
+end note
+
+@enduml

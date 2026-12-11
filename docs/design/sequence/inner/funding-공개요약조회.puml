@@ -1,0 +1,99 @@
+@startuml
+!theme mono
+
+title funding - 공개 요약 · 사진 키 상태 내부 조회 (S2, 내부 시퀀스)\nUFR-SHAR-020 · 050, NFR-SYS-070(사진 부분)
+
+participant "share 서비스(E)" as shr
+participant "InternalRouter\n(presentation)" as rt
+participant "FundingQueryService\n(application)" as svc
+participant "funding 도메인 규칙\n(domain)" as dom
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over shr, db
+  호출자는 share뿐. 내부망 + 내부 호출 토큰. Gateway 미경유, 외부 비공개
+  공개 요약 응답 모델에는 목표 금액 · 선물 가격 · 개별 금액 · 받을 곳 필드 자체가 없음 (P6)
+  주인공 ID · 초대 토큰은 share의 카드 저장 권한 확인 · 카드 링크용 내부 전용 필드. share는 외부 응답에 넣지 않음
+  share 쪽 시간 제한 2초, Retry 1회. 실패 시 미리보기는 기본 카드로 대체
+end note
+
+== 1. 초대 토큰으로 공개 요약 (링크 미리보기, SHAR-020) ==
+
+shr -> rt : GET /internal/v1/fundings/invitations/{inviteToken}/public-summary
+activate rt
+rt -> rt : 내부 호출 토큰 확인 (불일치 시 401 {code: INTERNAL_TOKEN_INVALID})
+rt -> svc : 공개 요약 조회(초대 토큰)
+activate svc
+svc -> frepo : 초대 토큰으로 펀딩 조회
+activate frepo
+frepo -> db : 초대 토큰 일치 펀딩 조회
+db --> frepo : 펀딩 또는 없음
+frepo --> svc : 펀딩
+deactivate frepo
+alt 없음 · 작성 중 · 정리됨
+  svc --> rt : 없음
+  rt --> shr : 404 {code: FUNDING_NOT_FOUND} (share는 기본 카드로 대체)
+else 멈춤
+  svc --> rt : 공개 요약(상태 "멈춤"만, 선물 정보 없음)
+  rt --> shr : 200 {fundingId, status: PAUSED} (그 밖 필드 비움)
+else 진행 중 · 종료
+  svc -> dom : 공개 요약 만들기
+  note right of dom
+    처리 결과 = 처리 기준 중 적용된 한 줄
+    (합계 < 목표: "모자랄 때" 선택값, 합계 > 목표: "남을 때" 선택값, 진행 중: 없음)
+  end note
+  dom --> svc : 공개 요약
+  svc --> rt : 공개 요약(펀딩 ID, 주인공 ID, 초대 토큰, 선물 이름, 사진 키,\n상태, 처리 결과)
+  rt --> shr : 200 {fundingId, ownerMemberId, inviteToken, giftName, photoKey, status, appliedRule}
+end
+deactivate svc
+deactivate rt
+
+== 2. 펀딩 ID로 공개 요약 (마무리 카드 저장, SHAR-050) ==
+
+shr -> rt : GET /internal/v1/fundings/{fundingId}/public-summary
+activate rt
+rt -> svc : 공개 요약 조회(펀딩 ID)
+activate svc
+svc -> frepo : 펀딩 조회(펀딩 ID)
+frepo --> svc : 펀딩 또는 없음
+alt 없음 · 작성 중 · 정리됨
+  svc --> rt : 없음
+  rt --> shr : 404 {code: FUNDING_NOT_FOUND}
+else 있음
+  svc -> dom : 공개 요약 만들기(1과 같은 규칙)
+  dom --> svc : 공개 요약
+  svc --> rt : 공개 요약(펀딩 ID, 주인공 ID, 초대 토큰, 선물 이름, 사진 키,\n상태, 처리 결과)
+  rt --> shr : 200 {fundingId, ownerMemberId, inviteToken, giftName, photoKey, status, appliedRule}\n(주인공 일치 · 종료 여부 판단은 share가 함)
+end
+deactivate svc
+deactivate rt
+
+== 3. 사진 키 참조 상태 일괄 조회 (사진 정리 주기 작업) ==
+
+shr -> rt : POST /internal/v1/fundings/photo-key-status\n{photoKeys(0 ~ 500개), fundingIds(0 ~ 500개)}\n(둘 다 비거나 범위 밖이면 422 {code: VALIDATION_FAILED})
+activate rt
+rt -> svc : 사진 키 상태 · 펀딩 존재 여부 조회(사진 키 목록, 펀딩 ID 목록)
+activate svc
+svc -> frepo : 사진 키를 참조하는 펀딩 조회
+activate frepo
+frepo -> db : 사진 키 목록에 해당하는 펀딩 ID · 상태 조회
+db --> frepo : 사진 키별 펀딩 ID 목록 · 상태
+frepo --> svc : 조회 결과
+deactivate frepo
+opt 펀딩 ID 목록이 있음 (마무리 카드의 펀딩)
+  svc -> frepo : 펀딩 ID 목록으로 펀딩 조회
+  activate frepo
+  frepo -> db : 펀딩 ID 목록에 해당하는 펀딩 ID · 상태 조회
+  db --> frepo : 있는 펀딩만 (탈퇴 삭제된 펀딩은 행 없음)
+  frepo --> svc : 조회 결과
+  deactivate frepo
+end
+svc -> dom : 키별 상태 정리(참조 중 / 참조 없음(삭제 · 정리됨 · 미사용))\n+ 펀딩별 존재 여부(행 있고 PURGED 아님 = exists)
+dom --> svc : 키별 상태, 펀딩별 존재 여부
+svc --> rt : 사진 키별 결과, 펀딩 ID별 결과
+rt --> shr : 200 {items[{photoKey, referenced, fundingIds, fundingStatus, deleted}],\nfundings[{fundingId, exists, status}]}\n(참조 없음 키 · exists=false 펀딩의 카드는 share가 삭제)
+deactivate svc
+deactivate rt
+
+@enduml

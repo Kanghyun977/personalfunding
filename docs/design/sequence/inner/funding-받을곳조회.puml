@@ -1,0 +1,74 @@
+@startuml
+!theme mono
+
+title funding - 송금 앱으로 보내기용 받을 곳 조회 (내부 시퀀스)\nUFR-JOIN-050
+
+participant "API Gateway(E)" as gw
+participant "InvitationRouter\n(presentation)" as rt
+participant "ReceiverService\n(application)" as svc
+participant "수취정보 도메인 규칙\n(domain)" as dom
+participant "ClockPort\n(SystemClock)" as clk
+participant "PolicyConfigPort\n(ConfigStorePolicyConfig)" as cfg
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ReceiverRepositoryPort\n(SqlReceiverRepository)" as rrepo
+participant "KeyCipherPort\n(KeyManagementCipher)" as kc
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+participant "키 관리(E)" as kms
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over gw, db
+  Gateway가 IP + 초대 토큰 단위 요청 횟수 제한을 먼저 적용함 (NFR-09 ⑥, 값은 설정)
+  "송금 앱으로 보내기" · "계좌번호 복사"를 누르는 순간마다 호출해 상태를 다시 확인함 (DE-04)
+  송금 자체는 친구의 송금 앱 -> 주인공 계좌. 서비스 미경유 (NFR-13)
+end note
+
+gw -> rt : GET /api/v1/invitations/{inviteToken}/receiver
+activate rt
+rt -> svc : 받을 곳 조회(초대 토큰)
+activate svc
+svc -> frepo : 초대 토큰으로 펀딩 조회(상태, 마감, 친구 신고 수)
+activate frepo
+frepo -> db : 초대 토큰 일치 펀딩 조회
+db --> frepo : 펀딩
+frepo --> svc : 펀딩
+deactivate frepo
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> cfg : 펀딩 1건당 참여 인원 상한 조회(시범 50명)
+cfg --> svc : 상한
+svc -> dom : 받을 곳 공개 가능 판단
+note right of dom
+  진행 중 + 마감 시각 전 + 받을 곳 숨김 아님
+  + 친구 신고 수 < 인원 상한
+end note
+dom --> svc : 판단 결과
+alt 없음 · 작성 중 · 멈춤 · 정리됨 (구분하지 않음)
+  svc --> rt : 볼 수 없음(FUNDING_UNAVAILABLE)
+  rt --> gw : 404 {code: FUNDING_UNAVAILABLE}
+else 종료 · 마감 시각 지남
+  svc --> rt : 상태 오류(FUNDING_CLOSED)
+  rt --> gw : 409 {code: FUNDING_CLOSED} "이미 다 모였어요/마감됐어요" (받을 곳 값 없음)
+else 인원 상한 도달
+  svc --> rt : 상태 오류(PARTICIPANT_LIMIT)
+  rt --> gw : 409 {code: PARTICIPANT_LIMIT} "참여 인원이 다 찼어요"
+else 공개 가능
+  svc -> rrepo : 받을 곳 암호문 조회(펀딩 ID)
+  activate rrepo
+  rrepo -> db : 숨김 아님 · 삭제 안 된 받을 곳 조회
+  db --> rrepo : 링크 암호문, 계좌 암호문
+  rrepo --> svc : 암호문 목록
+  deactivate rrepo
+  svc -> kc : 복호화(우선순위 1개: 링크가 있으면 링크, 없으면 계좌)
+  activate kc
+  kc -> kms : 데이터 키 복호화 요청
+  kms --> kc : 평문 키
+  kc --> svc : 평문 받을 곳
+  deactivate kc
+  svc -> alog : 측정 기록 추가(받을 곳 열람, 종류만, 값 제외)
+  svc --> rt : 받을 곳 응답(종류, 링크 또는 은행 · 계좌번호 · 받는 사람 이름,\n"주인공이 직접 쓴 이름이에요" 표시 코드, 확인 안내 문구 코드)
+  rt --> gw : 200 {type, transferLink | bankCode, bankName, accountNumber, holderName,\nholderNameNoticeCode: OWNER_ENTERED_NAME, guideCode: CHECK_BEFORE_TRANSFER}\n(Cache-Control: no-store, 로그 본문 기록 금지)
+end
+deactivate svc
+deactivate rt
+
+@enduml

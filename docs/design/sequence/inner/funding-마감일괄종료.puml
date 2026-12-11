@@ -1,0 +1,64 @@
+@startuml
+!theme mono
+
+title funding - 마감 시각 일괄 종료 (내부 시퀀스)\nUFR-FUND-110
+
+participant "주기 작업 트리거(E)" as trg
+participant "InternalRouter\n(presentation)" as rt
+participant "FundingJobService\n(application)" as svc
+participant "ClockPort\n(SystemClock)" as clk
+participant "UnitOfWorkPort\n(SqlUnitOfWork)" as uow
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ReceiverRepositoryPort\n(SqlReceiverRepository)" as rrepo
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over trg, db
+  5분 간격 단일 트리거. 내부망 호출 + 내부 호출 토큰. 외부 비공개 경로
+  조건부 갱신이라 여러 번 실행 · 겹쳐 실행해도 결과가 같음(멱등)
+  서비스가 멈춘 동안 지난 마감도 재기동 뒤 다음 주기에 모두 처리 (10분 이내, NFR-03)
+end note
+
+trg -> rt : POST /internal/v1/fundings/jobs/close-expired
+activate rt
+rt -> rt : 내부 호출 토큰 확인 (불일치 시 401 {code: INTERNAL_TOKEN_INVALID})
+rt -> svc : 마감 지난 펀딩 종료
+activate svc
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> frepo : 마감 지난 진행 중 펀딩 조건부 종료(기준 시각, 최대 건수)
+activate frepo
+frepo -> db : 상태 "진행 중" 이고 마감 시각 <= 기준 시각인 펀딩만\n상태 "종료(마감)" · 종료 시각 갱신, 갱신된 펀딩 ID · 모인 % 반환
+note right of db
+  "보냈어요" 트랜잭션이 행을 잠그고 있으면 끝날 때까지 기다림
+  그 사이 목표 도달로 종료됐으면 조건에 맞지 않아 건너뜀
+  -> 목표 도달 · 마감 종료가 겹쳐도 종료는 1번만 기록
+end note
+db --> frepo : 종료된 펀딩 목록
+frepo --> svc : 종료된 펀딩 목록
+deactivate frepo
+opt 종료된 펀딩 있음
+  svc -> rrepo : 종료된 펀딩들의 받을 곳 숨김 + 삭제 기한(종료 + 7일) 기록
+  activate rrepo
+  rrepo -> db : 펀딩 ID 목록 기준 받을 곳 노출 중지 갱신
+  db --> rrepo : 완료
+  deactivate rrepo
+  loop 종료된 펀딩마다
+    svc -> alog : 측정 기록 추가(종료 시각, 종료 이유 "마감", 마지막 모인 %)
+  end
+end
+svc -> uow : 확정(커밋)
+deactivate uow
+svc --> rt : 처리 건수
+deactivate svc
+rt --> trg : 200 {closedCount}
+deactivate rt
+
+note over trg, rt
+  실패 시 트리거는 재시도하지 않고 다음 주기에 남은 건을 다시 처리함
+  처리 건수 · 실패는 운영 로그로 남김(개인정보 없음)
+end note
+
+@enduml

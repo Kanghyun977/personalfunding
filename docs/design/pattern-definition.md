@@ -1,7 +1,7 @@
 # 아키텍처 패턴 정의서 - 생일 선물 펀딩 서비스 (가칭)
 
 - 단계: `/npd:design` Phase 1 / Step 1 (클라우드 아키텍처 패턴 선정)  
-- 작성: 아키 (소프트웨어 아키텍트), 2026-12-11. AI 관점 평가: 마법사 메모(`.temp/design/ai-pattern-eval.md`) 반영  
+- 작성: 아키 (소프트웨어 아키텍트), 2026-12-11. AI 관점 평가: 마법사 메모(`docs/design/review/ai-pattern-eval.md`) 반영  
 - 진행 모드: 자동 진행. 판단이 필요한 곳은 권장안을 적용하고 "아키 판단"으로 표시함  
 - 설정: BACKEND_STACK Python/FastAPI (Layered Architecture + DIP 고정), CLOUD AWS, 이미지 `pf/wishmoa-{service-name}`  
 - 입력: PRD v0.2(`docs/plan/design/PRD_20261209.md`), 유저스토리 v0.2(`docs/plan/design/userstory_20261209.md`),  

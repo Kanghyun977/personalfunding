@@ -1,0 +1,161 @@
+@startuml member-simple
+!theme mono
+
+title member 서비스 - 요약 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 프라퍼티 · 메서드는 생략. 상세는 member.puml 참조
+hide empty members
+
+package "member.app.domain" {
+    class Member <<dataclass>>
+    class KakaoUserProfile <<dataclass>>
+    class ActiveFundingSummary <<dataclass>>
+    class IssuedToken <<dataclass>>
+    class PendingDeletion <<dataclass>>
+    enum NextRoute
+    class member_rules <<module>>
+}
+
+package "member.app.application" {
+    package "models" {
+        class MemberError
+        class FundingUnavailableError
+        class CamelModel <<pydantic>>
+        class ErrorResponse <<pydantic>>
+        class ErrorDetail <<pydantic>>
+        class KakaoLoginRequest <<pydantic>>
+        class KakaoLoginResponse <<pydantic>>
+        class DeletionRetryJobResponse <<pydantic>>
+        class DeletionRetryOptions <<dataclass>>
+    }
+    package "ports" {
+        interface KakaoAuthPort <<Protocol>>
+        interface MemberRepositoryPort <<Protocol>>
+        interface PendingDeletionRepositoryPort <<Protocol>>
+        interface TokenIssuerPort <<Protocol>>
+        interface FundingClientPort <<Protocol>>
+        interface UnitOfWorkPort <<Protocol>>
+        interface ClockPort <<Protocol>>
+    }
+    package "services" {
+        class AuthService
+        class WithdrawalService
+        class DeletionRetryService
+    }
+}
+
+package "member.app.infrastructure" {
+    class Settings <<dataclass>>
+    class settings_loader <<module>>
+    class logging_setup <<module>>
+    class PersonalDataMaskingFilter
+    class InternalHttpClient
+    class KakaoOAuthGateway
+    class JwtTokenIssuer
+    class HttpFundingClient
+    class PostgresMemberRepository
+    class PostgresPendingDeletionRepository
+    class SqlUnitOfWork
+    class SystemClock
+}
+
+package "member.app.presentation" {
+    class api <<module>>
+    class AuthRouter <<module>>
+    class MemberRouter <<module>>
+    class JobRouter <<module>>
+    class security <<module>>
+    class InternalTokenGuard
+    class RedirectUriAllowList
+    class error_handlers <<module>>
+    class response_headers <<module>>
+}
+
+package "member.app" {
+    class bootstrap <<module>>
+    class MemberContainer <<dataclass>>
+}
+
+' application → domain
+AuthService ..> member_rules
+DeletionRetryService ..> member_rules
+member_rules ..> Member
+member_rules ..> NextRoute
+
+' services → ports
+AuthService --> KakaoAuthPort
+AuthService --> MemberRepositoryPort
+AuthService --> TokenIssuerPort
+AuthService --> FundingClientPort
+AuthService --> ClockPort
+WithdrawalService --> MemberRepositoryPort
+WithdrawalService --> PendingDeletionRepositoryPort
+WithdrawalService --> FundingClientPort
+WithdrawalService --> KakaoAuthPort
+WithdrawalService --> UnitOfWorkPort
+WithdrawalService --> ClockPort
+DeletionRetryService --> PendingDeletionRepositoryPort
+DeletionRetryService --> FundingClientPort
+DeletionRetryService --> ClockPort
+
+' infrastructure → application (포트 실현)
+KakaoOAuthGateway ..|> KakaoAuthPort
+PostgresMemberRepository ..|> MemberRepositoryPort
+PostgresPendingDeletionRepository ..|> PendingDeletionRepositoryPort
+JwtTokenIssuer ..|> TokenIssuerPort
+HttpFundingClient ..|> FundingClientPort
+SqlUnitOfWork ..|> UnitOfWorkPort
+SystemClock ..|> ClockPort
+HttpFundingClient --> InternalHttpClient
+logging_setup ..> PersonalDataMaskingFilter
+settings_loader ..> Settings
+
+' presentation → application
+api ..> AuthRouter
+api ..> MemberRouter
+api ..> JobRouter
+api ..> error_handlers
+api ..> response_headers
+AuthRouter --> AuthService
+AuthRouter ..> RedirectUriAllowList
+MemberRouter --> WithdrawalService
+MemberRouter ..> security
+JobRouter --> DeletionRetryService
+JobRouter ..> InternalTokenGuard
+ErrorResponse --|> CamelModel
+KakaoLoginRequest --|> CamelModel
+KakaoLoginResponse --|> CamelModel
+DeletionRetryJobResponse --|> CamelModel
+ErrorResponse o-- ErrorDetail
+
+' 조립 지점
+bootstrap ..> MemberContainer : creates
+bootstrap ..> settings_loader
+bootstrap ..> KakaoOAuthGateway
+bootstrap ..> JwtTokenIssuer
+bootstrap ..> HttpFundingClient
+bootstrap ..> PostgresMemberRepository
+bootstrap ..> PostgresPendingDeletionRepository
+bootstrap ..> SqlUnitOfWork
+bootstrap ..> SystemClock
+api ..> bootstrap : container 미주입 시에만
+
+note as RouterApiMap
+  <b>Router 함수 ↔ API 매핑 (member-api.yaml 3개)</b>
+  AuthRouter.login_with_kakao: POST /api/v1/members/auth/kakao 카카오 로그인 · 자체 토큰 발급 · 이동 화면 결정
+  MemberRouter.withdraw_member: DELETE /api/v1/members/me 회원 탈퇴
+  JobRouter.retry_pending_deletions: POST /internal/v1/members/jobs/deletion-retry 삭제 대기 펀딩 데이터 삭제 재요청(주기 작업)
+end note
+
+note as PortSummary
+  <b>포트 ↔ 어댑터</b>
+  KakaoAuthPort ← KakaoOAuthGateway (카카오 로그인 · 연결 끊기)
+  MemberRepositoryPort ← PostgresMemberRepository
+  PendingDeletionRepositoryPort ← PostgresPendingDeletionRepository
+  TokenIssuerPort ← JwtTokenIssuer (발급만, 검증은 API Gateway)
+  FundingClientPort ← HttpFundingClient (funding 내부 호출 S1-a · S1-b)
+  UnitOfWorkPort ← SqlUnitOfWork, ClockPort ← SystemClock
+  (package-structure.md 대비 UnitOfWorkPort · ClockPort 추가: 탈퇴 시퀀스의 한 트랜잭션, 시각 기준)
+end note
+
+@enduml

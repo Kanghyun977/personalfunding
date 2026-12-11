@@ -1,0 +1,85 @@
+@startuml
+!theme mono
+
+title funding - 받을 곳 기한 삭제 · 보관 기간 정리 (내부 시퀀스)\nUFR-RECV-030(시나리오 2) · NFR-SYS-070
+
+participant "주기 작업 트리거(E)" as trg
+participant "InternalRouter\n(presentation)" as rt
+participant "FundingJobService\n(application)" as svc
+participant "ClockPort\n(SystemClock)" as clk
+participant "PolicyConfigPort\n(ConfigStorePolicyConfig)" as cfg
+participant "UnitOfWorkPort\n(SqlUnitOfWork)" as uow
+participant "ReceiverRepositoryPort\n(SqlReceiverRepository)" as rrepo
+participant "ReportRepositoryPort\n(SqlReportRepository)" as prepo
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over trg, db
+  마감 종료와 같은 5분 주기 트리거 틀을 다시 씀 (UFR-FUND-110 틀, AR-10). 조건부 삭제라 멱등
+  "종료 뒤 7일" 기준(날짜 vs 168시간)은 담당자 판단 대기 -> 삭제 기한 값만 바꾸면 되도록 기한 열로 둠
+  멈춘 펀딩의 받을 곳 삭제 보류 여부는 법률 자문 대기. 지금은 종료 펀딩과 같은 규칙 [검증 전 가설]
+end note
+
+== 1. 받을 곳 기한 삭제 (외부 시퀀스 08) ==
+
+trg -> rt : POST /internal/v1/fundings/jobs/purge-receivers
+activate rt
+rt -> rt : 내부 호출 토큰 확인
+rt -> svc : 기한 지난 받을 곳 삭제
+activate svc
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> rrepo : 삭제 기한 지난 받을 곳 삭제(기준 시각, 최대 건수)
+activate rrepo
+rrepo -> db : 삭제 기한 <= 기준 시각인 받을 곳 행 삭제, 펀딩 ID 목록 반환
+db --> rrepo : 삭제된 펀딩 ID 목록
+rrepo --> svc : 삭제된 펀딩 ID 목록
+deactivate rrepo
+loop 삭제된 펀딩마다
+  svc -> alog : 측정 기록 추가(받을 곳 기한 삭제 사실만, 값 제외)
+end
+svc -> uow : 확정(커밋)
+deactivate uow
+svc --> rt : 삭제 건수
+deactivate svc
+rt --> trg : 200 {deletedCount}
+deactivate rt
+
+== 2. 보관 기간 지난 신고 기록 · 펀딩 정리 (외부 시퀀스 10) ==
+
+trg -> rt : POST /internal/v1/fundings/jobs/purge-expired
+activate rt
+rt -> rt : 내부 호출 토큰 확인
+rt -> svc : 보관 기간 지난 데이터 정리
+activate svc
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> cfg : 보관 기간 조회(신고 기록 보관 기간, 값 미정 · 종료 뒤 1년 안)
+cfg --> svc : 보관 기간
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> frepo : 보관 기간 지난 종료 펀딩 ID 조회(최대 건수)
+frepo --> svc : 펀딩 ID 목록
+opt 대상 있음
+  svc -> prepo : 신고 · 정정 이력 삭제(펀딩 ID 목록)
+  prepo -> db : 별명 · 금액 원기록 삭제
+  svc -> frepo : 펀딩 개인 식별 항목 삭제(선물 이름 · 사진 키 · 쇼핑몰 주소 · 회원 ID), 상태 PURGED(정리됨)
+  frepo -> db : 펀딩 행 갱신 (통계용 금액 · 상태 · 시각만 남김) [아키 판단]
+end
+svc -> uow : 확정(커밋)
+deactivate uow
+
+svc --> rt : 정리된 펀딩 건수
+deactivate svc
+rt --> trg : 200 {purgedCount}
+deactivate rt
+
+note over trg, db
+  share는 자기 주기 작업에서 POST /internal/v1/fundings/photo-key-status(S2)로 사진 키 참조 여부를 확인해
+  사진 · 카드를 지움 (funding-공개요약조회). funding은 share를 호출하지 않음
+end note
+
+@enduml

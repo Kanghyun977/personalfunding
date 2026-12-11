@@ -1,0 +1,60 @@
+@startuml 04-초대알리기
+!theme mono
+
+title F4 펀딩 초대 알리기 - 외부 시퀀스 (UFR-SHAR-010 ~ 030)
+
+actor "주인공" as owner
+participant "웹 앱" as web
+participant "카카오톡 공유 SDK(E)" as kshare
+participant "링크 미리보기 수집기(E)" as crawler
+participant "API Gateway" as gw
+participant "share" as share
+participant "funding" as funding
+
+== 초대 문구 고르기 (UFR-SHAR-010) ==
+owner -> web : 초대 알리기 화면 진입
+web -> gw : GET /api/v1/share/invite-messages?occasion=BIRTHDAY
+gw -> share : 문구 목록 조회 (설정값, 사람이 미리 쓴 문구)
+share --> gw : 200 {occasion, messages[{messageId, kind: INVITE | INVITE_DELEGATE, text, fixedLine}]}
+gw --> web : 200
+owner -> web : 문구 고르기 (선택은 웹 앱 안에서만, 서버 저장 없음)
+
+== 초대 공유하기 (UFR-SHAR-020) ==
+owner -> web : 공유 통로 고르기 (카카오톡 / 링크 복사 / 기본 공유 창 / 대신 알릴 친구)
+alt 카카오톡
+    web -> kshare : Kakao.Share.sendDefault\n(초대 링크, 고른 문구) - 서버 미경유
+    kshare --> owner : 단톡방 고르기 · 보내기 (카카오톡 화면)
+else 링크 복사 · 기본 공유 창
+    web -> web : 클립보드 복사 / navigator.share
+end
+web -> gw : POST /api/v1/share/events\n{fundingId, shareType: INVITE, channel: KAKAO | SMS | LINK_COPY | NATIVE_SHARE}
+gw -> share : 공유 통로 측정 기록 (이름 · 연락처 없음)
+share --> gw : 202
+gw --> web : 202
+
+== 단톡방 링크 미리보기 (서비스 간 호출 S2) ==
+crawler -> gw : 초대 링크(/i/{inviteToken}) 열기 - 웹 앱 주소, API 아님\n(미리보기 수집기 User-Agent)
+gw -> share : GET /api/v1/share/previews/{inviteToken}\n(수집기 요청 경로 규칙은 물리 · 프론트 설계에서 확정)
+share -> funding : S2 GET /internal/v1/fundings/invitations/{inviteToken}/public-summary\n(내부 토큰, 시간 제한 2초, Retry 1회)
+alt 조회 성공
+    funding --> share : 200 {fundingId, ownerMemberId, inviteToken, giftName, photoKey, status, appliedRule}
+    note right of funding : 공개 요약 전용 응답.\n목표 금액 · 선물 가격 · 개별 금액 · 받을 곳 필드 없음
+    share --> gw : 200 HTML 메타 (진행 중 · 종료: og:title=선물 이름, og:image=사진,\nX-Robots-Tag: noindex, nofollow, Cache-Control: no-store)
+else 실패 · 없는 토큰 · 멈춤(status: PAUSED)
+    funding --> share : 404 {code: FUNDING_NOT_FOUND} · 시간 초과 · 200 {status: PAUSED}
+    share --> gw : 200 기본 카드 메타 (서비스 이름 · 기본 이미지만, noindex, nofollow)
+end
+gw --> crawler : 미리보기 메타
+crawler --> owner : 단톡방에 미리보기 카드 표시
+
+== 대신 알릴 친구 정하기 (UFR-SHAR-030, P1) ==
+opt 대신 알리기
+    owner -> web : "대신 알려 줄래?" 문구 선택 (kind: INVITE_DELEGATE)
+    web -> kshare : 같은 초대 링크 + 다른 문구로 공유 (연락처 미수집)
+    web -> gw : POST /api/v1/share/events\n{fundingId, shareType: INVITE_DELEGATE, channel}
+    gw -> share : 공유 통로 측정 기록
+    share --> gw : 202
+    gw --> web : 202
+end
+
+@enduml

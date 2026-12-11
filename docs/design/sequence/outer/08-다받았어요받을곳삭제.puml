@@ -1,0 +1,56 @@
+@startuml 08-다받았어요받을곳삭제
+!theme mono
+
+title F8 다 받았다고 확인 · 받을 곳 삭제 - 외부 시퀀스 (UFR-FUND-120, UFR-RECV-030)
+
+actor "주인공" as owner
+participant "웹 앱" as web
+participant "API Gateway" as gw
+participant "funding" as funding
+participant "주기 작업 트리거" as scheduler
+
+== "다 받았어요" 확인 (UFR-FUND-120 -> UFR-RECV-030 시나리오 1) ==
+owner -> web : 종료 화면에서 "다 받았어요"
+web -> gw : POST /api/v1/fundings/{fundingId}/receipt-confirmation\n(Bearer, Idempotency-Key)
+gw -> funding : 확인 요청 (X-Member-Id, 본인 펀딩 · 종료 상태 확인)
+note right of funding
+확인 시각 기록 -> 송금 앱 링크 · 계좌번호 즉시 삭제
+(복구 불가). 삭제 사실만 기록, 지운 값은 기록 안 함
+end note
+alt 진행 중 펀딩
+    funding --> gw : 409 {code: FUNDING_NOT_CLOSED}
+    gw --> web : 409
+    web --> owner : 종료 뒤에 누를 수 있다는 안내
+else 정정 기간(종료 뒤 7일) 끝남
+    funding --> gw : 409 {code: CORRECTION_CLOSED}
+    gw --> web : 409
+    web --> owner : 마무리 화면으로 이동 (받을 곳은 주기 작업이 지움)
+else 남의 펀딩 · 없음
+    funding --> gw : 404 {code: FUNDING_NOT_FOUND}
+    gw --> web : 404
+else 처리 (이미 확인했어도 같은 결과)
+    funding --> gw : 200 {receiptConfirmedAt, receiverDeleted: true, rules, surveyLinkCode}
+    gw --> web : 200
+    web --> owner : "계좌 정보를 지웠어요" (친구별 확인 메시지 발송 없음)
+end
+
+== 확인이 없을 때 보관 기한 삭제 (UFR-RECV-030 시나리오 2) ==
+loop 5분마다 (단일 트리거)
+    scheduler -> funding : POST /internal/v1/fundings/jobs/purge-receivers\n(내부 토큰, 멱등)
+    note right of funding
+    종료 뒤 7일 지난 받을 곳 삭제 (멈춤 펀딩 포함).
+    서비스가 멈춘 동안 지난 것도 다음 주기에 처리.
+    보관본(백업)은 7일 자동 만료로 함께 사라짐 (NFR-06 · 08)
+    end note
+    funding --> scheduler : 200 {deletedCount}
+end
+
+== 삭제 뒤 확인 ==
+owner -> web : 주인공 화면 · 정정 화면 열기
+web -> gw : GET /api/v1/fundings/{fundingId}
+gw -> funding : 주인공용 조회
+funding --> gw : 200 {receiver: null (삭제됨, receiptConfirmedAt 있음), receiptConfirmedAt, ...}
+gw --> web : 200
+web --> owner : 받을 곳 표시 없음 (친구 링크도 동일)
+
+@enduml

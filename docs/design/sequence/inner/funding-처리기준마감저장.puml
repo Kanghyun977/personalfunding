@@ -1,0 +1,85 @@
+@startuml
+!theme mono
+
+title funding - 처리 기준 · 마감 시각 저장 (내부 시퀀스)\nUFR-FUND-050 · 060
+
+participant "API Gateway(E)" as gw
+participant "FundingRouter\n(presentation)" as rt
+participant "FundingService\n(application)" as svc
+participant "funding 도메인 규칙\n(domain)" as dom
+participant "ClockPort\n(SystemClock)" as clk
+participant "PolicyConfigPort\n(ConfigStorePolicyConfig)" as cfg
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over gw, db
+  두 요청 모두 주인공 전용(Gateway가 토큰 검증 후 회원 ID 전달), 작성 중 펀딩에만 허용
+  연 뒤에는 처리 기준 · 마감 시각을 바꿀 수 없음 (409)
+end note
+
+== 1. 모자랄 때 · 남을 때 처리 기준 (UFR-FUND-050) ==
+
+gw -> rt : PATCH /api/v1/fundings/{fundingId}/rules\n{shortfallRule: OWNER_COVERS | SWITCH_GIFT,\nsurplusRule: SPEND_ON_GIFT | OWNER_RETURNS}
+activate rt
+rt -> rt : 요청 모델 검증(두 값 모두 필수, 정해진 선택지 값만)\n실패 시 422 {code: VALIDATION_FAILED}
+rt -> svc : 처리 기준 저장(회원 ID, 펀딩 ID, 기준)
+activate svc
+svc -> frepo : 펀딩 조회(펀딩 ID)
+frepo --> svc : 펀딩
+alt 주인공 아님 · 작성 중 아님
+  svc --> rt : 접근 거부 또는 상태 오류
+  rt --> gw : 404 {code: FUNDING_NOT_FOUND} 또는 409 {code: FUNDING_ALREADY_OPEN}
+else 통과
+  svc -> frepo : 처리 기준 저장
+  activate frepo
+  frepo -> db : 펀딩 처리 기준 갱신
+  db --> frepo : 완료
+  deactivate frepo
+  svc -> alog : 측정 기록 추가(고른 기준 두 값)
+  svc --> rt : 저장 결과(두 기준 값)
+  rt --> gw : 200 {shortfallRule, surplusRule}
+end
+deactivate svc
+deactivate rt
+
+== 2. 생일 날짜 · 마감 시각 (UFR-FUND-060) ==
+
+gw -> rt : PATCH /api/v1/fundings/{fundingId}/deadline\n{birthday, deadlineAt (UTC)}
+note right of rt
+  30일 상한 검사에 생일 날짜가 필요해 요청에 birthday를 둠
+  (funding API에서 확정, 외부 시퀀스 03도 같게 고침)
+end note
+activate rt
+rt -> svc : 마감 저장(회원 ID, 펀딩 ID, 생일 날짜, 마감 시각)
+activate svc
+svc -> frepo : 펀딩 조회(펀딩 ID)
+frepo --> svc : 펀딩 (없음 · 주인공 아님 -> 404 {code: FUNDING_NOT_FOUND},\n작성 중 아님 -> 409 {code: FUNDING_ALREADY_OPEN})
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> cfg : 생일까지 최대 일수 조회(기본 30일)
+cfg --> svc : 설정값
+svc -> dom : 마감 검증
+note right of dom
+  생일 날짜: 오늘(한국 시간) 이후 · 30일째까지
+  마감 시각: 지금보다 뒤 · 생일 날짜보다 앞
+  기본 마감 = 생일 전날 23:59(한국 시간) [아키 판단, 화면 기본값]
+  저장은 UTC
+end note
+dom --> svc : 검증 결과
+alt 생일이 지남 · 30일 넘게 남음 · 마감이 지금보다 앞 · 마감이 생일 00:00 이후
+  svc --> rt : 입력 오류(BIRTHDAY_PASSED / BIRTHDAY_TOO_FAR / DEADLINE_IN_PAST / DEADLINE_AFTER_BIRTHDAY)
+  rt --> gw : 422 {code: BIRTHDAY_PASSED | BIRTHDAY_TOO_FAR\n| DEADLINE_IN_PAST | DEADLINE_AFTER_BIRTHDAY}
+else 통과
+  svc -> frepo : 생일 날짜 · 마감 시각(UTC) 저장
+  activate frepo
+  frepo -> db : 펀딩 마감 정보 갱신
+  db --> frepo : 완료
+  deactivate frepo
+  svc --> rt : 저장 결과(생일 날짜, 마감 시각)
+  rt --> gw : 200 {birthday, deadlineAt}
+end
+deactivate svc
+deactivate rt
+
+@enduml

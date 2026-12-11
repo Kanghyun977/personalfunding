@@ -1,0 +1,78 @@
+@startuml
+!theme mono
+
+title funding - "다 받았어요" 확인 · 받을 곳 즉시 삭제 (내부 시퀀스)\nUFR-FUND-120 · UFR-RECV-030(시나리오 1)
+
+participant "API Gateway(E)" as gw
+participant "FundingRouter\n(presentation)" as rt
+participant "FundingService\n(application)" as svc
+participant "funding 도메인 규칙\n(domain)" as dom
+participant "ClockPort\n(SystemClock)" as clk
+participant "UnitOfWorkPort\n(SqlUnitOfWork)" as uow
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ReportRepositoryPort\n(SqlReportRepository)" as prepo
+participant "ReceiverRepositoryPort\n(SqlReceiverRepository)" as rrepo
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over gw, db
+  "확인 안 됨 n건이 합계에서 빠져요" 재확인 안내는 정정 화면 응답(funding-정정)의 목록으로 웹 앱이 보여 줌
+  누른 뒤에는 정정 불가. 친구별 확인 메시지는 보내지 않음
+end note
+
+gw -> rt : POST /api/v1/fundings/{fundingId}/receipt-confirmation\n(Idempotency-Key)
+activate rt
+rt -> svc : 다 받았어요 확인(회원 ID, 펀딩 ID)
+activate svc
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> frepo : 펀딩 조회 + 행 잠금
+activate frepo
+frepo -> db : 펀딩 행 잠금 조회
+db --> frepo : 펀딩
+frepo --> svc : 펀딩
+deactivate frepo
+svc -> dom : 확인 가능 판단(주인공, 종료 상태, 확인 전, 종료 뒤 7일 안)
+dom --> svc : 판단 결과
+alt 주인공 아님
+  svc -> uow : 되돌림
+  svc --> rt : 접근 거부(FUNDING_NOT_FOUND)
+  rt --> gw : 404 {code: FUNDING_NOT_FOUND}
+else 이미 확인함 (두 번 누름)
+  svc -> uow : 되돌림
+  svc --> rt : 기존 확인 결과
+  rt --> gw : 200 {receiptConfirmedAt, receiverDeleted, rules, surveyLinkCode} (기존 결과)
+else 종료 전
+  svc -> uow : 되돌림
+  svc --> rt : 상태 오류(FUNDING_NOT_CLOSED)
+  rt --> gw : 409 {code: FUNDING_NOT_CLOSED}
+else 정정 기간 끝남
+  svc -> uow : 되돌림
+  svc --> rt : 상태 오류(CORRECTION_CLOSED)
+  rt --> gw : 409 {code: CORRECTION_CLOSED} (웹 앱은 마무리 화면으로 바로 감)
+else 확인 가능
+  svc -> frepo : "다 받았어요" 확인 시각 기록
+  svc -> rrepo : 받을 곳 삭제(링크 · 계좌번호 모두, 펀딩 ID)
+  activate rrepo
+  rrepo -> db : 받을 곳 행 삭제 (암호문까지 제거, 다시 꺼낼 수 없음)
+  db --> rrepo : 삭제 건수
+  rrepo --> svc : 삭제 건수
+  deactivate rrepo
+  svc -> prepo : 확인 안 됨 건수 조회
+  prepo --> svc : 건수
+  svc -> alog : 측정 기록 추가("다 받았어요" 시각, 받을 곳 삭제 사실만, 값 제외)
+  svc -> uow : 확정(커밋)
+  svc --> rt : 마무리 화면 정보(처리 기준 한 줄, "계좌 정보를 지웠어요", 설문지 링크 코드)
+  rt --> gw : 200 {receiptConfirmedAt, receiverDeleted: true, rules, surveyLinkCode}
+end
+deactivate uow
+deactivate svc
+deactivate rt
+
+note over gw, db
+  운영 기록(로그)에는 처음부터 받을 곳 값이 가려져 남지 않음. DB 보관본은 자동 백업 7일 보존으로 사라짐 (NFR-08)
+end note
+
+@enduml

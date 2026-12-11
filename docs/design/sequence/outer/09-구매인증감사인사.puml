@@ -1,0 +1,111 @@
+@startuml 09-구매인증감사인사
+!theme mono
+
+title F9 구매 인증 · 감사 인사 - 외부 시퀀스 (UFR-SHAR-040, UFR-SHAR-050)
+
+actor "주인공" as owner
+actor "친구" as friend
+participant "웹 앱" as web
+participant "카카오톡 공유 SDK(E)" as kshare
+participant "API Gateway" as gw
+participant "share" as share
+participant "funding" as funding
+participant "객체 저장소 / CDN" as storage
+
+== 인사 문구 고르기 (UFR-SHAR-050) ==
+owner -> web : 종료 화면에서 "고마움 인사 카드 만들기"
+web -> gw : GET /api/v1/share/closing-card-phrases (Bearer)
+gw -> share : 인사 문구 목록 조회 (X-Member-Id)
+note right of share : 사람이 미리 쓴 문구(설정값, AI 없음).\n카드 저장의 ContentSettingsPort 와 같은 출처
+share --> gw : 200 {phrases[{phraseId, text}]}
+gw --> web : 200
+owner -> web : 인사 문구 고르기 (선택은 웹 앱 안에서만)
+
+== 산 물건 사진 넣기 (UFR-SHAR-040, P1) ==
+opt 사진 넣기
+    owner -> web : 산 물건 사진 선택
+    web -> gw : POST /api/v1/share/photos\n(multipart: file, purpose=PURCHASE)
+    gw -> share : 업로드 전달 (요청 횟수 제한)
+    note right of share : 숨은 정보 제거 · 크기 줄임 (F2 와 같은 경로).\n업로드 때는 펀딩을 묻지 않고 카드 저장 때 연결
+    share -> storage : 처리된 사진 저장
+    storage --> share : 저장 완료
+    alt 처리 성공
+        share --> gw : 201 {photoKey, url, width, height}
+        gw --> web : 201
+    else 파일 개수 · 용도 오류 / 크기 초과 / 형식 아님 / 깨짐 · 처리 시간 초과
+        share --> gw : 422 {code: INVALID_PHOTO_REQUEST} / 413 {code: PHOTO_TOO_LARGE}\n/ 415 {code: UNSUPPORTED_MEDIA_TYPE} / 422 {code: UNSUPPORTED_PHOTO}
+        gw --> web : 오류
+        web --> owner : 다른 사진 고르기 안내 (사진 없이도 진행 가능)
+    end
+end
+
+== 고마움 인사 카드 저장 (UFR-SHAR-050, 서비스 간 호출 S2) ==
+owner -> web : "카드 만들기"
+web -> gw : PUT /api/v1/share/fundings/{fundingId}/closing-card\n{phraseId, photoKey?} (Bearer)
+gw -> share : 카드 저장 요청 (X-Member-Id, 다시 저장하면 덮어씀)
+alt 없는 문구 ID
+    share --> gw : 422 {code: INVALID_PHRASE}
+    gw --> web : 422
+else 문구 확인됨
+    share -> funding : S2 GET /internal/v1/fundings/{fundingId}/public-summary\n(내부 토큰, 시간 제한 2초, Retry 1회)
+    alt 조회 성공
+        funding --> share : 200 {fundingId, ownerMemberId, inviteToken, giftName, photoKey, status, appliedRule}
+        note right of share : 회원 ID 일치 · 종료 상태 확인.\n카드에 금액 · 계좌 · 친구 이름 0건
+        alt 본인 · 종료된 펀딩
+            share --> gw : 200 {phrase, extraLine, photoUrl, surveyUrl}
+            gw --> web : 200
+        else 본인 · 종료됐으나 사진 키가 없거나 남의 사진 · 용도 PURCHASE 아님
+            share --> gw : 422 {code: INVALID_PHOTO_KEY}
+            gw --> web : 422
+        else 남의 펀딩
+            share --> gw : 403 {code: FORBIDDEN}
+            gw --> web : 403
+            web --> owner : 만들 수 없음 안내
+        else 진행 중
+            share --> gw : 409 {code: FUNDING_NOT_CLOSED}
+            gw --> web : 409
+            web --> owner : 모으기가 끝난 뒤에 만들 수 있다는 안내
+        end
+    else 펀딩 없음
+        funding --> share : 404 {code: FUNDING_NOT_FOUND}
+        share --> gw : 404 {code: FUNDING_NOT_FOUND}
+        gw --> web : 404
+    else S2 실패
+        funding --> share : 시간 초과 · 오류
+        share --> gw : 503 {code: FUNDING_UNAVAILABLE}
+        gw --> web : 503
+        web --> owner : 다시 시도 안내
+    end
+end
+
+== 카드 공유 ==
+owner -> web : 공유 통로 고르기 (초대 공유와 같은 4가지)
+web -> kshare : Kakao.Share.sendDefault (초대 링크) - 서버 미경유
+kshare --> owner : 단톡방 보내기
+web -> gw : POST /api/v1/share/events\n{fundingId, shareType: CLOSING_CARD, channel: KAKAO | SMS | LINK_COPY | NATIVE_SHARE}
+gw -> share : 측정 기록
+share --> gw : 202
+gw --> web : 202
+
+== 친구가 초대 링크에서 카드 보기 (클라이언트 조합) ==
+friend -> web : 초대 링크 열기
+web -> gw : GET /api/v1/invitations/{inviteToken}
+gw -> funding : 친구용 요약 (상태 · 처리 기준 결과)
+funding --> gw : 200 {status: CLOSED_GOAL | CLOSED_DEADLINE, rules, ...}
+gw --> web : 200
+web -> gw : GET /api/v1/share/invitations/{inviteToken}/closing-card
+gw -> share : 카드 조회 (인증 없음)
+note right of share : 카드 저장 때 보관한 초대 토큰 해시로 조회.\nS2 호출 없음 (NFR-01 3초 목표)
+alt 카드 있음
+    share --> gw : 200 {phrase, extraLine, photoUrl, surveyUrl}\n(Cache-Control: no-store, X-Robots-Tag: noindex)
+    gw --> web : 200
+    web -> storage : 사진 읽기 (CDN)
+    storage --> web : 사진
+    web --> friend : 마무리 카드 표시 (받을 곳 삭제 뒤에도 정상 표시)
+else 카드 없음
+    share --> gw : 404 {code: CLOSING_CARD_NOT_FOUND}
+    gw --> web : 404
+    web --> friend : 카드 영역 숨김 (오류 화면 아님)
+end
+
+@enduml

@@ -1,0 +1,400 @@
+openapi: 3.0.3
+info:
+  title: wishmoa member API
+  description: |
+    회원(member) 서비스 API. 생일 주인공의 카카오 로그인, 자체 토큰 발급, 회원 탈퇴를 담당함.
+
+    - 친구는 가입 없이 초대 링크로 참여하므로 이 서비스를 쓰지 않음
+    - 자체 토큰: JWT(JSON Web Token), sub=회원 ID, 만료 7일, 갱신 토큰 없음(만료 시 다시 카카오 로그인)
+    - API Gateway가 JWT 서명·만료를 검증하고 회원 ID를 내부 헤더 `X-Member-Id`로 전달함
+    - `/internal/v1/...` 경로는 내부망 전용이며 Gateway에 노출하지 않음(내부 호출 토큰 필수)
+    - 인가 코드·카카오 토큰·자체 토큰 값은 로그에 남기지 않음(NFR-11)
+    - 근거 시퀀스: `docs/design/sequence/outer/01`, `10`, `docs/design/sequence/inner/member-*.puml`
+  version: 1.0.0
+  contact:
+    name: wishmoa 설계팀(아키)
+
+servers:
+  - url: https://virtserver.swaggerhub.com/workspace/member-api/1.0.0
+    description: SwaggerHub API Auto Mocking
+  - url: http://localhost:8081
+    description: 로컬 개발 서버(member 서비스 직접 호출, 포트는 가정이며 물리 설계에서 확정)
+  - url: https://api.wishmoa.example
+    description: API Gateway(운영 주소는 물리 아키텍처에서 확정)
+
+tags:
+  - name: Auth
+    description: 카카오 로그인·자체 토큰 발급
+  - name: Member
+    description: 회원 탈퇴
+  - name: InternalJob
+    description: 내부 주기 작업(Gateway 미노출)
+
+paths:
+  /api/v1/members/auth/kakao:
+    post:
+      tags:
+        - Auth
+      summary: 카카오 로그인·자체 토큰 발급·이동 화면 결정
+      description: |
+        웹 앱이 카카오 인가 화면에서 받은 인가 코드를 넘기면, member가 카카오 토큰 교환·사용자 정보 조회 후
+        회원을 조회 또는 생성하고 자체 토큰을 발급함.
+        funding에 진행 중 펀딩을 물어(S1-a) 다음 이동 화면(`nextRoute`)을 함께 돌려줌.
+        funding 조회가 실패해도 로그인은 성공 처리하고 `nextRoute=GIFT_CREATE`를 돌려줌.
+
+        - 동의 거절(`error=access_denied`)은 웹 앱이 처리하며 이 API를 부르지 않음
+        - 인증 불필요 경로. 응답 헤더 `Cache-Control: no-store`
+      operationId: loginWithKakao
+      x-user-story: UFR-MEM-010, UFR-MEM-020
+      x-controller: AuthRouter
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KakaoLoginRequest'
+      responses:
+        '200':
+          description: 로그인 성공
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KakaoLoginResponse'
+        '400':
+          description: |
+            요청 오류. `code` 값
+            - `INVALID_AUTH_CODE`: 인가 코드 무효·만료(카카오 4xx)
+            - `NICKNAME_CONSENT_REQUIRED`: 닉네임 동의 항목 누락
+            - `INVALID_REDIRECT_URI`: 허용 목록에 없는 redirectUri
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidAuthCode:
+                  value:
+                    code: INVALID_AUTH_CODE
+                    message: 로그인을 다시 시도해 주세요
+                nicknameConsent:
+                  value:
+                    code: NICKNAME_CONSENT_REQUIRED
+                    message: 닉네임은 친구 화면에 주인공 이름으로 보여요
+                invalidRedirectUri:
+                  value:
+                    code: INVALID_REDIRECT_URI
+                    message: 로그인을 다시 시도해 주세요
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: 카카오 연결 실패(시간 제한 2초, 재시도 1회 뒤에도 실패)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: KAKAO_UNAVAILABLE
+                message: 잠시 뒤 다시 시도해 주세요
+
+  /api/v1/members/me:
+    delete:
+      tags:
+        - Member
+      summary: 회원 탈퇴
+      description: |
+        회원(닉네임·카카오 회원 번호)을 즉시 삭제하고, 같은 트랜잭션에서 삭제 대기 기록을 남긴 뒤
+        funding에 펀딩 데이터 삭제를 요청함(S1-b). funding 호출이 실패해도 204로 응답하고,
+        남은 삭제는 주기 작업(`/internal/v1/members/jobs/deletion-retry`)이 다시 요청함.
+        카카오 앱 연결 끊기는 최선 노력(실패해도 탈퇴 완료).
+
+        - 이미 탈퇴한 회원이면 204(멱등)
+        - 웹 앱은 204를 받으면 브라우저 저장소의 자체 토큰을 지움(서버 쪽 토큰 폐기 목록 없음)
+        - 사진·마무리 카드는 share 사진 정리 주기 작업이 정리함
+      operationId: withdrawMember
+      x-user-story: NFR-SYS-070
+      x-controller: MemberRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XMemberId'
+      responses:
+        '204':
+          description: 탈퇴 완료(이미 탈퇴한 경우 포함)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /internal/v1/members/jobs/deletion-retry:
+    post:
+      tags:
+        - InternalJob
+      summary: 삭제 대기 펀딩 데이터 삭제 재요청(주기 작업)
+      description: |
+        주기 작업 트리거가 5분 간격으로 호출함. 삭제 대기 목록을 오래된 순으로 최대 100건 읽어
+        funding에 펀딩 데이터 삭제를 다시 요청함. 시도 횟수 12회 이상이면 운영 알림 대상 오류 로그를 남김.
+
+        - Gateway 미노출 내부 경로. `X-Internal-Token` 불일치 시 401
+        - 같은 주기가 겹쳐도 행 잠금(잠긴 행 건너뜀)으로 중복 처리 없음
+      operationId: retryPendingDeletions
+      x-user-story: NFR-SYS-070
+      x-controller: JobRouter
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: 처리 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletionRetryJobResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        member가 발급한 자체 토큰(만료 7일). Gateway가 검증 후 `X-Member-Id`로 바꿔 전달함
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: 서비스 간·주기 작업 내부 호출 토큰(비밀값 저장소 보관). Gateway 미경유
+
+  parameters:
+    XMemberId:
+      name: X-Member-Id
+      in: header
+      required: true
+      description: |
+        Gateway가 JWT 검증 후 넣는 회원 ID. 클라이언트가 보낸 같은 이름 헤더는 Gateway가 지움
+      schema:
+        type: string
+        format: uuid
+        example: 3f2b8c1e-7d4a-4f6b-9a1c-2e5d8b7f0a11
+
+  headers:
+    CacheControlNoStore:
+      description: 응답을 저장하지 않음
+      schema:
+        type: string
+        example: no-store
+
+  responses:
+    InternalUnauthorized:
+      description: 내부 호출 토큰 없음 · 불일치 (세 서비스 공통 코드, 통합 검증 X-05)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: INTERNAL_TOKEN_INVALID
+            message: 내부 호출 토큰이 올바르지 않음
+    Unauthorized:
+      description: 인증 실패(토큰 없음·만료·서명 불일치)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: UNAUTHORIZED
+            message: 다시 로그인해 주세요
+    NotFound:
+      description: 대상 없음
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: NOT_FOUND
+            message: 찾을 수 없어요
+    Conflict:
+      description: 현재 상태와 충돌
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: CONFLICT
+            message: 지금은 할 수 없어요
+    PayloadTooLarge:
+      description: 본문 크기 상한 초과
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: PAYLOAD_TOO_LARGE
+            message: 요청이 너무 커요
+    UnsupportedMediaType:
+      description: 허용하지 않는 Content-Type
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: UNSUPPORTED_MEDIA_TYPE
+            message: 지원하지 않는 형식이에요
+    ValidationFailed:
+      description: 요청 모델 검증 실패(필수 값 누락·형식 오류)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: VALIDATION_FAILED
+            message: 입력값을 확인해 주세요
+            details:
+              - field: code
+                reason: 필수 값
+    TooManyRequests:
+      description: 요청 횟수 제한 초과(Gateway 적용)
+      headers:
+        Retry-After:
+          description: 다시 시도까지 남은 초
+          schema:
+            type: integer
+            example: 30
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: TOO_MANY_REQUESTS
+            message: 잠시 뒤 다시 시도해 주세요
+
+  schemas:
+    KakaoLoginRequest:
+      type: object
+      description: 카카오 로그인 요청
+      required:
+        - code
+        - redirectUri
+      properties:
+        code:
+          type: string
+          description: 카카오 인가 코드(로그에 남기지 않음)
+          example: Xy7kQ2mN9pLsA1bC
+        redirectUri:
+          type: string
+          format: uri
+          description: 인가 요청 때 쓴 redirectUri. 서버 허용 목록과 대조
+          example: https://wishmoa.example/auth/kakao/callback
+        state:
+          type: string
+          description: CSRF 방지용 state. 웹 앱이 발급·대조하며 서버는 형식만 확인
+          example: 6c1f0e9a2b
+
+    KakaoLoginResponse:
+      type: object
+      description: 카카오 로그인 결과
+      required:
+        - accessToken
+        - tokenType
+        - expiresIn
+        - nickname
+        - nextRoute
+      properties:
+        accessToken:
+          type: string
+          description: 자체 토큰(JWT, sub=회원 ID). 닉네임·카카오 회원 번호는 넣지 않음
+          example: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIzZjJiIn0.sig
+        tokenType:
+          type: string
+          enum:
+            - Bearer
+          example: Bearer
+        expiresIn:
+          type: integer
+          description: 만료까지 남은 초(7일 = 604800). 갱신 토큰 없음
+          example: 604800
+        nickname:
+          type: string
+          description: 카카오 닉네임(친구 화면의 주인공 이름)
+          example: 민지
+        nextRoute:
+          type: string
+          description: |
+            로그인 뒤 이동할 화면
+            - FUNDING_HOME: 진행 중 펀딩 있음 → 주인공 펀딩 화면
+            - CLOSED_CORRECTION: 종료 뒤 정정 기간(7일) 안 → 정정 입구가 있는 종료 화면
+            - GIFT_CREATE: 없음 또는 funding 조회 실패 → 선물 올리기 화면
+            (funding 내부 API ActiveFundingResponse.nextRoute와 같은 값. 통합 검증 X-02)
+          enum:
+            - FUNDING_HOME
+            - CLOSED_CORRECTION
+            - GIFT_CREATE
+          example: FUNDING_HOME
+        fundingId:
+          type: string
+          format: uuid
+          nullable: true
+          description: 이동 대상 펀딩 ID. GIFT_CREATE이면 null
+          example: 9b1d4e2a-5c3f-4a7e-8d6b-1f2e3a4b5c6d
+
+    DeletionRetryJobResponse:
+      type: object
+      description: 삭제 재요청 주기 작업 처리 결과
+      required:
+        - succeeded
+        - failed
+        - remaining
+      properties:
+        succeeded:
+          type: integer
+          description: 삭제 성공 건수(이미 지워진 경우 포함)
+          example: 2
+        failed:
+          type: integer
+          description: 이번 주기 실패 건수(다음 주기에 다시 시도)
+          example: 0
+        remaining:
+          type: integer
+          description: 처리 뒤 남은 삭제 대기 건수
+          example: 0
+
+    ErrorDetail:
+      type: object
+      description: 필드 단위 오류 상세
+      properties:
+        field:
+          type: string
+          example: code
+        reason:
+          type: string
+          example: 필수 값
+
+    ErrorResponse:
+      type: object
+      description: |
+        공통 오류 응답. `code`는 대문자 스네이크 표기의 기계 판독용 값,
+        `message`는 화면에 그대로 보여도 되는 문장(개인정보·토큰 값 포함 금지)
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: |
+            오류 코드. 공통: UNAUTHORIZED · INTERNAL_TOKEN_INVALID(401), NOT_FOUND(404), CONFLICT(409), PAYLOAD_TOO_LARGE(413),
+            UNSUPPORTED_MEDIA_TYPE(415), VALIDATION_FAILED(422), TOO_MANY_REQUESTS(429).
+            member 전용: INVALID_AUTH_CODE, NICKNAME_CONSENT_REQUIRED, INVALID_REDIRECT_URI(400),
+            KAKAO_UNAVAILABLE(503)
+          example: UNAUTHORIZED
+        message:
+          type: string
+          example: 다시 로그인해 주세요
+        details:
+          type: array
+          description: 검증 실패 시 필드별 상세(선택)
+          items:
+            $ref: '#/components/schemas/ErrorDetail'

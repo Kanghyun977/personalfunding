@@ -1,0 +1,825 @@
+openapi: 3.0.3
+info:
+  title: wishmoa share API
+  description: |
+    공유(share) 서비스 API. 초대 문구, 공유 기록, 초대 링크 미리보기, 사진 올리기, 마무리 카드를 담당함.
+
+    - 공유 자체(카카오톡 공유 SDK·문자·링크 복사·휴대폰 기본 공유 창)는 웹 앱이 처리하며 서버를 거치지 않음
+    - 응답·저장 어디에도 금액·계좌번호·친구 이름이 없음(NFR-10, NFR-09 ③)
+    - 문구는 사람이 미리 써 둔 설정값이며 AI를 쓰지 않음(PRD WN-07)
+    - API Gateway가 JWT를 검증하고 회원 ID를 내부 헤더 `X-Member-Id`로 전달함
+    - `/internal/v1/...` 경로는 내부망 전용이며 Gateway에 노출하지 않음(내부 호출 토큰 필수)
+    - 근거 시퀀스: `docs/design/sequence/outer/02`, `04`, `09`, `10`, `docs/design/sequence/inner/share-*.puml`
+  version: 1.0.0
+  contact:
+    name: wishmoa 설계팀(아키)
+
+servers:
+  - url: https://virtserver.swaggerhub.com/workspace/share-api/1.0.0
+    description: SwaggerHub API Auto Mocking
+  - url: http://localhost:8083
+    description: 로컬 개발 서버(share 서비스 직접 호출, 포트는 가정이며 물리 설계에서 확정)
+  - url: https://api.wishmoa.example
+    description: API Gateway(운영 주소는 물리 아키텍처에서 확정)
+
+tags:
+  - name: Message
+    description: 미리 써 둔 초대 문구·인사 문구
+  - name: ShareEvent
+    description: 공유 기록(지표)
+  - name: Preview
+    description: 초대 링크 미리보기 메타(링크 미리보기 수집기용)
+  - name: Photo
+    description: 사진 올리기(숨은 정보 제거·크기 줄임)
+  - name: ClosingCard
+    description: 마무리 카드(고마움 인사)
+  - name: InternalJob
+    description: 내부 주기 작업(Gateway 미노출)
+
+paths:
+  /api/v1/share/invite-messages:
+    get:
+      tags:
+        - Message
+      summary: 초대 문구 목록 조회
+      description: |
+        사람이 미리 써 둔 초대 문구 2 ~ 3개와 "대신 알려 줄래?" 문구를 돌려줌. 선택은 웹 앱 안에서만 하며 서버에 저장하지 않음.
+        모든 문구에 "못 보태도 괜찮아" 한 줄이 붙음(`fixedLine`, 뺄 수 없음, SP-07).
+      operationId: listInviteMessages
+      x-user-story: UFR-SHAR-010, UFR-SHAR-030
+      x-controller: MessageRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XMemberId'
+        - name: occasion
+          in: query
+          required: false
+          description: 계기. v0.1은 BIRTHDAY만 지원
+          schema:
+            type: string
+            enum:
+              - BIRTHDAY
+            default: BIRTHDAY
+      responses:
+        '200':
+          description: 문구 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteMessageListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/share/closing-card-phrases:
+    get:
+      tags:
+        - Message
+      summary: 마무리 카드 인사 문구 목록 조회
+      description: |
+        사람이 미리 써 둔 고마움 인사 문구 목록. 카드 저장 때 고른 `phraseId`를 넘김.
+        시퀀스의 ContentSettingsPort(설정값)와 같은 출처임.
+      operationId: listClosingCardPhrases
+      x-user-story: UFR-SHAR-050
+      x-controller: MessageRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XMemberId'
+      responses:
+        '200':
+          description: 인사 문구 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClosingCardPhraseListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/share/events:
+    post:
+      tags:
+        - ShareEvent
+      summary: 공유 기록 저장
+      description: |
+        웹 앱이 공유 동작 직후 보내는 지표 기록(event_name=share_sent). 기록 실패는 공유에 영향 없음(웹 앱이 무시).
+        펀딩 소유 확인(S2)은 하지 않음 — 지표 1줄만 쌓고 다른 데이터를 바꾸지 않으며, 남용은 Gateway 요청 횟수 제한으로 막음.
+        회원 ID·이름·연락처·링크는 기록하지 않음(NFR-21).
+      operationId: recordShareEvent
+      x-user-story: UFR-SHAR-020, UFR-SHAR-030, UFR-SHAR-050
+      x-controller: ShareEventRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XMemberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareEventRequest'
+      responses:
+        '202':
+          description: 기록 접수
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          description: 입력 오류. code = VALIDATION_FAILED(누락 · fundingId 형식) · INVALID_SHARE_EVENT(허용하지 않는 종류 · 통로 값)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력값을 확인해 주세요
+                INVALID_SHARE_EVENT:
+                  value:
+                    code: INVALID_SHARE_EVENT
+                    message: 공유 기록 값을 확인해 주세요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/share/previews/{inviteToken}:
+    get:
+      tags:
+        - Preview
+      summary: 초대 링크 미리보기 메타 응답(HTML)
+      description: |
+        카카오톡 등 링크 미리보기 수집기가 초대 링크(`/i/{inviteToken}`)를 열면 Gateway가 이 경로로 보냄
+        (수집기 판별 규칙은 물리·프론트 설계에서 확정). 사람이 연 요청은 웹 앱 화면으로 가며 이 경로를 타지 않음.
+
+        - 응답은 JSON이 아닌 og 메타만 담은 짧은 HTML 문서
+        - funding 공개 요약(S2)을 조회해 진행 중·종료면 제목=선물 이름, 이미지=선물 사진 CDN 주소(없으면 기본 이미지)
+        - 토큰 형식 불량·없는 토큰·멈춤·조회 실패면 기본 카드(서비스 이름·기본 이미지만)로 200 응답. 5xx를 내지 않음
+        - 금액·계좌번호·송금 앱 링크·주인공 이름은 넣지 않음(NFR-09 ③). 선물 이름은 HTML 이스케이프
+        - 서버 캐시 없음
+      operationId: getInvitationPreview
+      x-user-story: UFR-SHAR-020, UFR-SHAR-030
+      x-controller: PreviewRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+      responses:
+        '200':
+          description: 미리보기 메타 HTML(정상 카드 또는 기본 카드)
+          headers:
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTagNoIndexNoFollow'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            text/html:
+              schema:
+                type: string
+                description: og:title, og:description, og:image 메타 태그만 담은 HTML 문서
+              example: |
+                <!DOCTYPE html>
+                <html lang="ko"><head><meta charset="utf-8">
+                <meta property="og:title" content="무선 이어폰">
+                <meta property="og:description" content="생일 선물을 함께 마련해요">
+                <meta property="og:image" content="https://cdn.wishmoa.example/photos/k7Qm2xLp9.jpg">
+                <meta name="robots" content="noindex, nofollow">
+                <title>무선 이어폰</title></head><body></body></html>
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/share/photos:
+    post:
+      tags:
+        - Photo
+      summary: 사진 올리기
+      description: |
+        선물 사진(GIFT) 또는 산 물건 사진(PURCHASE) 1장을 올림. 메모리에서만 처리하고 원본은 저장하지 않음(NFR-23).
+        처리: 실제 형식 확인(머리 바이트) → 촬영 방향 반영 → 숨은 정보(EXIF·XMP·IPTC 등) 전부 제거 →
+        긴 변 1280px 이하로 줄임 → JPEG 품질 85로 다시 저장. 처리 시간 제한 10초.
+
+        - 업로드 시점에는 펀딩 소유를 확인하지 않음. 응답의 `photoKey`를 funding(선물 정보 저장) 또는
+          share(마무리 카드 저장)에 넘길 때 연결·확인함
+        - 어디에도 연결되지 않은 사진은 24시간 뒤 사진 정리 주기 작업이 지움
+        - 본문 크기 상한은 설정값(안: 10MB). Gateway와 서비스 양쪽에서 확인
+      operationId: uploadPhoto
+      x-user-story: UFR-FUND-010, UFR-SHAR-040
+      x-controller: PhotoRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XMemberId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PhotoUploadForm'
+            encoding:
+              file:
+                contentType: image/jpeg, image/png, image/heic, image/webp
+      responses:
+        '201':
+          description: 업로드 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoUploadResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          description: 사진 크기 상한 초과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: PHOTO_TOO_LARGE
+                message: 10MB 이하 사진을 골라 주세요
+        '415':
+          description: 선언된 형식이 JPEG·PNG·HEIC·WEBP가 아니거나 multipart가 아님
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: UNSUPPORTED_MEDIA_TYPE
+                message: JPG, PNG, HEIC, WEBP 사진만 올릴 수 있어요
+        '422':
+          description: 입력 오류. code = INVALID_PHOTO_REQUEST(파일 개수 · 용도 값 오류) · UNSUPPORTED_PHOTO(실제 형식 불일치 · 깨진 파일 · 처리 시간 초과)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                INVALID_PHOTO_REQUEST:
+                  value:
+                    code: INVALID_PHOTO_REQUEST
+                    message: 사진 1장을 골라 주세요
+                UNSUPPORTED_PHOTO:
+                  value:
+                    code: UNSUPPORTED_PHOTO
+                    message: 다른 사진으로 다시 시도해 주세요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/share/fundings/{fundingId}/closing-card:
+    put:
+      tags:
+        - ClosingCard
+      summary: 마무리 카드 저장(만들기·바꾸기)
+      description: |
+        고른 인사 문구와 산 물건 사진(선택)으로 마무리 카드를 저장함. 펀딩 1개당 카드 1장이며 다시 저장하면 덮어씀(멱등).
+        funding 공개 요약(S2)으로 주인공 본인 여부·종료 상태를 확인함. "다 받았어요" 확인은 필수 아님.
+
+        - 처리 기준 결과가 "다른 선물로 바꿈"이면 "모인 만큼에 맞는 선물로 바꿨어요" 한 줄(`extraLine`) 추가
+        - 친구용 서비스 밖 설문지 주소(`surveyUrl`)를 붙임(SP-11)
+        - 금액·계좌 정보·친구 이름 필드 없음(NFR-10). 받을 곳 삭제 뒤에도 동작
+        - 바뀐 이전 사진은 연결 해제되고 사진 정리 주기 작업이 지움
+      operationId: saveClosingCard
+      x-user-story: UFR-SHAR-050, UFR-SHAR-040
+      x-controller: ClosingCardRouter
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XMemberId'
+        - $ref: '#/components/parameters/FundingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClosingCardSaveRequest'
+      responses:
+        '200':
+          description: 저장된 카드
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClosingCardResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 주인공 본인의 펀딩이 아님
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FORBIDDEN
+                message: 내 펀딩에서만 만들 수 있어요
+        '404':
+          description: 펀딩 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FUNDING_NOT_FOUND
+                message: 펀딩을 찾을 수 없어요
+        '409':
+          description: 펀딩이 아직 종료(목표 도달·마감)되지 않음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FUNDING_NOT_CLOSED
+                message: 모으기가 끝난 뒤에 만들 수 있어요
+        '422':
+          description: 입력 오류. code = VALIDATION_FAILED(누락 · 형식) · INVALID_PHRASE(없는 인사 문구 ID) · INVALID_PHOTO_KEY(없는 사진 키 · 남의 사진 · 용도 PURCHASE 아님)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                VALIDATION_FAILED:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: 입력값을 확인해 주세요
+                INVALID_PHRASE:
+                  value:
+                    code: INVALID_PHRASE
+                    message: 인사 문구를 다시 골라 주세요
+                INVALID_PHOTO_KEY:
+                  value:
+                    code: INVALID_PHOTO_KEY
+                    message: 사진을 다시 올려 주세요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: funding 공개 요약 조회 실패(시간 제한 2초, 재시도 1회 뒤에도)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FUNDING_UNAVAILABLE
+                message: 잠시 뒤 다시 시도해 주세요
+
+  /api/v1/share/invitations/{inviteToken}/closing-card:
+    get:
+      tags:
+        - ClosingCard
+      summary: 초대 링크 화면의 마무리 카드 조회(친구용)
+      description: |
+        친구가 초대 링크를 열면 웹 앱이 funding(펀딩 상태)과 이 API(카드)를 각각 불러 화면을 조합함. 로그인 없음.
+        카드 저장 때 보관한 초대 토큰 해시로 share 안에서 조회를 끝냄(S2 호출 없음, NFR-01 3초 목표).
+
+        - 404는 오류 화면이 아님. 웹 앱은 카드 영역을 숨김(아직 안 만듦·펀딩 삭제로 정리됨·토큰 형식 불량)
+        - 받을 곳 삭제 뒤에도 정상 응답
+      operationId: getClosingCardByInvitation
+      x-user-story: UFR-SHAR-050
+      x-controller: ClosingCardRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InviteToken'
+      responses:
+        '200':
+          description: 마무리 카드
+          headers:
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTagNoIndex'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClosingCardResponse'
+        '404':
+          description: 카드 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: CLOSING_CARD_NOT_FOUND
+                message: 아직 마무리 카드가 없어요
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /internal/v1/share/jobs/photo-cleanup:
+    post:
+      tags:
+        - InternalJob
+      summary: 사진·마무리 카드 정리(주기 작업)
+      description: |
+        주기 작업 트리거가 5분 간격으로 호출함. 사진 메타·카드를 500건씩 모아 funding에 참조·존재를 일괄 확인(S2)한 뒤 지움.
+        - GIFT 사진: 어느 펀딩도 참조하지 않고 업로드 24시간 지남 → 삭제
+        - 카드: 펀딩이 없음 → 카드·카드 사진 삭제
+        - PURCHASE 사진: 어느 카드에도 연결되지 않고 24시간 지남 → 삭제
+        - 확인 결과에 없는 키는 지우지 않음. funding 확인 실패 시 이번 주기는 아무것도 지우지 않고 `skipped=true`
+
+        Gateway 미노출 내부 경로. `X-Internal-Token` 불일치 시 401
+      operationId: cleanupPhotos
+      x-user-story: NFR-SYS-070, UFR-SHAR-040
+      x-controller: JobRouter
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: 처리 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoCleanupJobResponse'
+        '401':
+          $ref: '#/components/responses/InternalUnauthorized'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: member가 발급한 자체 토큰(만료 7일). Gateway가 검증 후 `X-Member-Id`로 바꿔 전달함
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: 서비스 간·주기 작업 내부 호출 토큰(비밀값 저장소 보관). Gateway 미경유
+
+  parameters:
+    XMemberId:
+      name: X-Member-Id
+      in: header
+      required: true
+      description: Gateway가 JWT 검증 후 넣는 회원 ID. 클라이언트가 보낸 같은 이름 헤더는 Gateway가 지움
+      schema:
+        type: string
+        format: uuid
+        example: 3f2b8c1e-7d4a-4f6b-9a1c-2e5d8b7f0a11
+    FundingId:
+      name: fundingId
+      in: path
+      required: true
+      description: 펀딩 ID
+      schema:
+        type: string
+        format: uuid
+        example: 9b1d4e2a-5c3f-4a7e-8d6b-1f2e3a4b5c6d
+    InviteToken:
+      name: inviteToken
+      in: path
+      required: true
+      description: 추측 불가 초대 토큰(무작위 128비트 이상, URL 안전 문자열, NFR-12)
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{22,64}$'
+        example: q8Zr3LmN0aXv5TcY2kPw7d
+
+  headers:
+    CacheControlNoStore:
+      description: 응답을 저장하지 않음
+      schema:
+        type: string
+        example: no-store
+    XRobotsTagNoIndex:
+      description: 검색 차단
+      schema:
+        type: string
+        example: noindex
+    XRobotsTagNoIndexNoFollow:
+      description: 검색 차단·링크 추적 차단
+      schema:
+        type: string
+        example: noindex, nofollow
+
+  responses:
+    InternalUnauthorized:
+      description: 내부 호출 토큰 없음 · 불일치 (세 서비스 공통 코드, 통합 검증 X-05)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: INTERNAL_TOKEN_INVALID
+            message: 내부 호출 토큰이 올바르지 않음
+    Unauthorized:
+      description: 인증 실패(토큰 없음·만료·서명 불일치)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: UNAUTHORIZED
+            message: 다시 로그인해 주세요
+    NotFound:
+      description: 대상 없음
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: NOT_FOUND
+            message: 찾을 수 없어요
+    Conflict:
+      description: 현재 상태와 충돌
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: CONFLICT
+            message: 지금은 할 수 없어요
+    PayloadTooLarge:
+      description: 본문 크기 상한 초과
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: PAYLOAD_TOO_LARGE
+            message: 요청이 너무 커요
+    UnsupportedMediaType:
+      description: 허용하지 않는 Content-Type
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: UNSUPPORTED_MEDIA_TYPE
+            message: 지원하지 않는 형식이에요
+    ValidationFailed:
+      description: 요청 모델 검증 실패(필수 값 누락·형식 오류)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: VALIDATION_FAILED
+            message: 입력값을 확인해 주세요
+            details:
+              - field: phraseId
+                reason: 필수 값
+    TooManyRequests:
+      description: 요청 횟수 제한 초과(Gateway 적용)
+      headers:
+        Retry-After:
+          description: 다시 시도까지 남은 초
+          schema:
+            type: integer
+            example: 30
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: TOO_MANY_REQUESTS
+            message: 잠시 뒤 다시 시도해 주세요
+
+  schemas:
+    InviteMessage:
+      type: object
+      description: 미리 써 둔 초대 문구 1개
+      required:
+        - messageId
+        - kind
+        - text
+        - fixedLine
+      properties:
+        messageId:
+          type: string
+          example: INV-BDAY-01
+        kind:
+          type: string
+          description: INVITE=직접 초대, INVITE_DELEGATE="대신 알려 줄래?" 부탁(UFR-SHAR-030)
+          enum:
+            - INVITE
+            - INVITE_DELEGATE
+          example: INVITE
+        text:
+          type: string
+          example: 나 이번 생일에 이거 갖고 싶어! 같이 보태 줄 사람?
+        fixedLine:
+          type: string
+          description: 모든 문구에 붙는 고정 한 줄(뺄 수 없음, SP-07)
+          example: 못 보태도 괜찮아, 마음만으로도 고마워
+
+    InviteMessageListResponse:
+      type: object
+      description: 초대 문구 목록
+      required:
+        - occasion
+        - messages
+      properties:
+        occasion:
+          type: string
+          enum:
+            - BIRTHDAY
+          example: BIRTHDAY
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/InviteMessage'
+
+    ClosingCardPhrase:
+      type: object
+      description: 미리 써 둔 고마움 인사 문구 1개
+      required:
+        - phraseId
+        - text
+      properties:
+        phraseId:
+          type: string
+          example: THX-01
+        text:
+          type: string
+          example: 다들 보태 줘서 정말 고마워! 잘 쓸게
+
+    ClosingCardPhraseListResponse:
+      type: object
+      description: 인사 문구 목록
+      required:
+        - phrases
+      properties:
+        phrases:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClosingCardPhrase'
+
+    ShareEventRequest:
+      type: object
+      description: 공유 기록 요청(지표). 회원 ID·이름·연락처·링크를 담지 않음
+      required:
+        - fundingId
+        - shareType
+        - channel
+      properties:
+        fundingId:
+          type: string
+          format: uuid
+          example: 9b1d4e2a-5c3f-4a7e-8d6b-1f2e3a4b5c6d
+        shareType:
+          type: string
+          description: 공유 종류(INVITE=초대, INVITE_DELEGATE=대신 알리기, CLOSING_CARD=마무리 카드)
+          enum:
+            - INVITE
+            - INVITE_DELEGATE
+            - CLOSING_CARD
+          example: INVITE
+        channel:
+          type: string
+          description: 공유 통로
+          enum:
+            - KAKAO
+            - SMS
+            - LINK_COPY
+            - NATIVE_SHARE
+          example: KAKAO
+
+    PhotoUploadForm:
+      type: object
+      description: 사진 올리기 multipart 본문(pydantic DTO가 아닌 FastAPI Form·UploadFile로 받음)
+      required:
+        - file
+        - purpose
+      properties:
+        file:
+          type: string
+          format: binary
+          description: 사진 파일 1개(JPEG·PNG·HEIC·WEBP, 상한 설정값 안 10MB)
+        purpose:
+          type: string
+          description: 용도(GIFT=선물 사진, PURCHASE=산 물건 사진)
+          enum:
+            - GIFT
+            - PURCHASE
+          example: GIFT
+
+    PhotoUploadResponse:
+      type: object
+      description: 사진 올리기 결과
+      required:
+        - photoKey
+        - url
+        - width
+        - height
+      properties:
+        photoKey:
+          type: string
+          description: 추측 불가 사진 키(무작위 128비트 이상). funding·share에 넘겨 연결
+          example: k7Qm2xLp9RtV4bNc8sWe1a
+        url:
+          type: string
+          format: uri
+          description: 처리된 사진의 CDN 주소
+          example: https://cdn.wishmoa.example/photos/k7Qm2xLp9RtV4bNc8sWe1a.jpg
+        width:
+          type: integer
+          description: 처리 뒤 가로(px)
+          example: 1280
+        height:
+          type: integer
+          description: 처리 뒤 세로(px)
+          example: 960
+
+    ClosingCardSaveRequest:
+      type: object
+      description: 마무리 카드 저장 요청
+      required:
+        - phraseId
+      properties:
+        phraseId:
+          type: string
+          description: 고른 인사 문구 ID
+          example: THX-01
+        photoKey:
+          type: string
+          nullable: true
+          description: 산 물건 사진 키(선택, 용도 PURCHASE이며 본인이 올린 사진)
+          example: k7Qm2xLp9RtV4bNc8sWe1a
+
+    ClosingCardResponse:
+      type: object
+      description: 마무리 카드. 금액·계좌 정보·친구 이름 필드 없음(NFR-10)
+      required:
+        - phrase
+        - surveyUrl
+      properties:
+        phrase:
+          type: string
+          description: 인사 문구
+          example: 다들 보태 줘서 정말 고마워! 잘 쓸게
+        extraLine:
+          type: string
+          nullable: true
+          description: 처리 기준이 "다른 선물로 바꿈"일 때만 붙는 한 줄
+          example: 모인 만큼에 맞는 선물로 바꿨어요
+        photoUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: 산 물건 사진 CDN 주소(없으면 null)
+          example: https://cdn.wishmoa.example/photos/k7Qm2xLp9RtV4bNc8sWe1a.jpg
+        surveyUrl:
+          type: string
+          format: uri
+          description: 친구용 서비스 밖 사후 설문지 주소(SP-11)
+          example: https://forms.example.com/wishmoa-friend-survey
+
+    PhotoCleanupJobResponse:
+      type: object
+      description: 사진 정리 주기 작업 처리 결과
+      required:
+        - deletedCards
+        - deletedPhotos
+        - failed
+        - skipped
+      properties:
+        deletedCards:
+          type: integer
+          example: 1
+        deletedPhotos:
+          type: integer
+          example: 3
+        failed:
+          type: integer
+          description: 객체 삭제 실패 수(메타를 남겨 다음 주기에 다시 시도)
+          example: 0
+        skipped:
+          type: boolean
+          description: funding 확인 실패로 이번 주기를 건너뛰었으면 true
+          example: false
+
+    ErrorDetail:
+      type: object
+      description: 필드 단위 오류 상세
+      properties:
+        field:
+          type: string
+          example: phraseId
+        reason:
+          type: string
+          example: 필수 값
+
+    ErrorResponse:
+      type: object
+      description: |
+        공통 오류 응답. `code`는 대문자 스네이크 표기의 기계 판독용 값,
+        `message`는 화면에 그대로 보여도 되는 문장(개인정보·토큰 값 포함 금지)
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: |
+            오류 코드. 공통: UNAUTHORIZED · INTERNAL_TOKEN_INVALID(401), NOT_FOUND(404), CONFLICT(409),
+            PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415), VALIDATION_FAILED(422), TOO_MANY_REQUESTS(429).
+            share 전용: FORBIDDEN(403), FUNDING_NOT_FOUND, CLOSING_CARD_NOT_FOUND(404), FUNDING_NOT_CLOSED(409),
+            PHOTO_TOO_LARGE(413), INVALID_SHARE_EVENT, INVALID_PHOTO_REQUEST, INVALID_PHRASE, INVALID_PHOTO_KEY,
+            UNSUPPORTED_PHOTO(422), FUNDING_UNAVAILABLE(503).
+            입력 오류(허용 값 밖 · 누락 · 형식)는 funding과 같이 422로 통일 (통합 검증 X-06)
+          example: FUNDING_NOT_CLOSED
+        message:
+          type: string
+          example: 모으기가 끝난 뒤에 만들 수 있어요
+        details:
+          type: array
+          description: 검증 실패 시 필드별 상세(선택)
+          items:
+            $ref: '#/components/schemas/ErrorDetail'

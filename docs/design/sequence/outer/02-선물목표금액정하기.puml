@@ -1,0 +1,88 @@
+@startuml 02-선물목표금액정하기
+!theme mono
+
+title F2 원하는 선물 · 목표 금액 정하기 - 외부 시퀀스 (UFR-FUND-010 ~ 040)
+
+actor "주인공" as owner
+participant "웹 앱" as web
+participant "API Gateway" as gw
+participant "funding" as funding
+participant "share" as share
+participant "객체 저장소 / CDN" as storage
+
+note over web, share
+서비스 간 호출 없음 (클라이언트 조합).
+웹 앱이 share 에서 사진 키를 받아 funding 에 전달함.
+주인공 요청은 모두 Authorization: Bearer {JWT}, Gateway 가 검증 후 X-Member-Id 전달
+end note
+
+== 펀딩 초안 만들기 ==
+owner -> web : 선물 올리기 화면 진입
+web -> gw : POST /api/v1/fundings\n{occasion: BIRTHDAY, ownerNickname}
+gw -> funding : 초안 생성 요청 (X-Member-Id)
+alt 진행 중 펀딩 있음 · 1년 1번 위반
+    funding --> gw : 409 {code: ACTIVE_FUNDING_EXISTS | YEARLY_LIMIT}
+    gw --> web : 409
+    web --> owner : 열 수 없는 이유 안내
+else 작성 중 초안 있음 (다시 들어옴)
+    funding --> gw : 200 {fundingId, status: DRAFT} (기존 초안)
+    gw --> web : 200
+else 생성
+    funding --> gw : 201 {fundingId, status: DRAFT}
+    gw --> web : 201
+end
+
+== 원하는 선물 올리기 (UFR-FUND-010) ==
+opt 사진 올림
+    owner -> web : 사진 선택
+    web -> gw : POST /api/v1/share/photos\n(multipart: file, purpose=GIFT)
+    gw -> share : 업로드 전달 (요청 횟수 제한 대상)
+    note right of share
+    형식 · 크기 검사, 메모리에서 숨은 정보(위치 · 기기) 제거,
+    화면용 크기로 줄임. 원본 저장 없음 (NFR-23)
+    end note
+    share -> storage : 처리된 사진 저장 (무작위 키)
+    storage --> share : 저장 완료
+    alt 처리 성공
+        share --> gw : 201 {photoKey, url, width, height}
+        gw --> web : 201
+    else 파일 개수 · 용도 오류 / 크기 초과 / 형식 아님 / 깨짐 · 처리 시간 초과(10초)
+        share --> gw : 422 {code: INVALID_PHOTO_REQUEST} / 413 {code: PHOTO_TOO_LARGE}\n/ 415 {code: UNSUPPORTED_MEDIA_TYPE} / 422 {code: UNSUPPORTED_PHOTO}
+        gw --> web : 오류
+        web --> owner : 다른 사진을 고르라는 안내 (사진 없이도 진행 가능)
+    end
+end
+
+owner -> web : 선물 이름 · 가격 · 쇼핑몰 주소 입력
+web -> gw : PATCH /api/v1/fundings/{fundingId}/gift\n{name, price, shopUrl, photoKey}
+gw -> funding : 선물 정보 저장
+alt 사진 키 · 쇼핑몰 주소 모두 없음
+    funding --> gw : 422 {code: GIFT_SOURCE_REQUIRED}
+    gw --> web : 422
+else 저장
+    funding --> gw : 200 {name, price, shopUrl, photoKey, photoUrl, defaultTargetAmount}
+    gw --> web : 200
+end
+
+== 목표 금액 · 1인당 예상 부담액 (UFR-FUND-020 ~ 040) ==
+owner -> web : 목표 금액 · 함께할 친구 수 입력
+web -> gw : GET /api/v1/fundings/{fundingId}/burden-estimate\n?targetAmount={n}&friendCount={n}&usualGiftAmount={n}
+gw -> funding : 계산 규칙으로 산출 (AI 아님, FR-14)
+funding --> gw : 200 {targetAmount, friendCount, perPersonAmountRaw, perPersonAmount,\nguideCode: OVER_USUAL_GIFT | null}
+gw --> web : 200
+web --> owner : 1인당 예상 부담액 · 1인 부담 안내 (주인공 화면에만 표시)
+
+owner -> web : 목표 금액 확정
+web -> gw : PATCH /api/v1/fundings/{fundingId}/target\n{targetAmount, expectedFriendCount}
+gw -> funding : 목표 금액 저장 (최소 5만 원 · 시범 한도 설정값 검증)
+alt 범위 위반
+    funding --> gw : 422 {code: TARGET_OUT_OF_RANGE}
+    gw --> web : 422
+    web --> owner : 범위 안내
+else 저장
+    funding --> gw : 200 {targetAmount, expectedFriendCount, minAmount, maxAmount}
+    gw --> web : 200
+    web --> owner : 받을 곳 연결 화면 (F3)
+end
+
+@enduml

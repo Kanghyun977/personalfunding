@@ -1,0 +1,72 @@
+@startuml
+!theme mono
+
+title funding - 주인공 몫 먼저 채우기 (내부 시퀀스)\nUFR-FUND-080 · UFR-JOIN-090
+
+participant "API Gateway(E)" as gw
+participant "FundingRouter\n(presentation)" as rt
+participant "ParticipationService\n(application)" as svc
+participant "참여 도메인 규칙\n(domain)" as dom
+participant "ClockPort\n(SystemClock)" as clk
+participant "UnitOfWorkPort\n(SqlUnitOfWork)" as uow
+participant "FundingRepositoryPort\n(SqlFundingRepository)" as frepo
+participant "ReportRepositoryPort\n(SqlReportRepository)" as prepo
+participant "ReceiverRepositoryPort\n(SqlReceiverRepository)" as rrepo
+participant "ActivityLogPort\n(SqlActivityLogRepository)" as alog
+database "관계형 DB\nfunding 스키마(E)" as db
+
+note over gw, db
+  주인공 몫은 신고 합계에 "주인공 몫" 종류 1건으로 들어감. 축하 인원 수에는 넣지 않음
+  합계 갱신 · 목표 도달 판단은 "보냈어요"와 같은 펀딩 행 잠금 트랜잭션 규칙을 따름
+end note
+
+gw -> rt : PUT /api/v1/fundings/{fundingId}/owner-contribution\n{amount}
+activate rt
+rt -> svc : 주인공 몫 저장(회원 ID, 펀딩 ID, 금액)
+activate svc
+svc -> clk : 현재 시각(UTC)
+clk --> svc : 현재 시각
+svc -> uow : 트랜잭션 시작
+activate uow
+svc -> frepo : 펀딩 조회 + 행 잠금
+activate frepo
+frepo -> db : 펀딩 행 잠금 조회
+db --> frepo : 펀딩(상태, 목표, 합계)
+frepo --> svc : 펀딩
+deactivate frepo
+alt 주인공 아님
+  svc -> uow : 되돌림
+  rt <-- svc : 접근 거부(FUNDING_NOT_FOUND)
+  rt --> gw : 404 {code: FUNDING_NOT_FOUND}
+else 진행 중 아님(작성 중 · 멈춤) 또는 종료 · 마감 시각 지남
+  svc -> uow : 되돌림
+  rt <-- svc : 상태 오류(FUNDING_NOT_OPEN / FUNDING_CLOSED)
+  rt --> gw : 409 {code: FUNDING_NOT_OPEN | FUNDING_CLOSED}
+else 진행 중
+  svc -> dom : 주인공 몫 검증(1원 이상 · 목표 금액 미만)
+  dom --> svc : 검증 결과
+  alt 1원 미만 · 목표 금액 이상
+    svc -> uow : 되돌림
+    rt <-- svc : 입력 오류(INVALID_AMOUNT / OWNER_SHARE_TOO_LARGE)
+    rt --> gw : 422 {code: INVALID_AMOUNT | OWNER_SHARE_TOO_LARGE}
+  else 통과
+    svc -> prepo : 주인공 몫 항목 저장 또는 금액 교체(펀딩당 1건)
+    prepo --> svc : 이전 금액
+    svc -> dom : 새 합계 계산(합계 - 이전 금액 + 새 금액)
+    dom --> svc : 새 합계, 목표 도달 여부
+    svc -> frepo : 합계 갱신
+    opt 합계 >= 목표 (친구 신고가 이미 있어 도달)
+      svc -> frepo : 상태 "종료(목표 도달)", 종료 시각 기록
+      svc -> rrepo : 받을 곳 숨김 + 삭제 기한(종료 + 7일) 기록
+    end
+    svc -> alog : 측정 기록 추가(주인공 몫 금액, 친구 신고와 구분)
+    svc -> uow : 확정(커밋)
+    rt <-- svc : 주인공용 결과(주인공 몫, 합계, 모인 %, 상태)
+    rt --> gw : 200 {ownerContribution, totalReported, progressPercent, status}
+  end
+end
+deactivate uow
+deactivate svc
+deactivate rt
+
+@enduml
