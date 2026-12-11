@@ -290,7 +290,7 @@ status
 
 ## 환경변수
 - AI_RUNTIME: Claude Code
-- NPD_PLUGIN_DIR: C:\Users\KANG\.claude\plugins\cache\npd\npd\1.2.2
+- NPD_PLUGIN_DIR: ~/plugins/npd
 - PROJECT_DIR: E:\workspace\personalfunding
 
 ## 산출물 작성 지침 추가  
