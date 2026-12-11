@@ -361,3 +361,10 @@ status
   문제와 근본원인 가설을 각각 평가) → 비즈니스 가치·방향성과 그 뒤 산출물을 다시 봄  
 - 기준 문서는 define 폴더 맨 위(방향성은 think 폴더)에 둠. 중간 작업물·초안·구버전은 남기지 않고 Git 기록으로 관리함  
 - 상세 변경 이력은 Git으로 관리하고, 문서에는 주요 기획 판단만 간략히 남김  
+
+### design
+- 진행 모드: 자동 진행 (2026-12-11 담당자 지시 "자동 수행해줘")  
+- BACKEND_STACK: Python/FastAPI  
+- ORG: pf (입력값 "PF/wishmoa" → 이미지 이름 pf/wishmoa-{서비스}, 소문자 규칙 적용), ROOT: wishmoa  
+- CLOUD: AWS  
+- 마지막 완료 Phase/Step: Phase 0/Step 4  
